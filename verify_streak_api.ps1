@@ -1,5 +1,7 @@
 $ErrorActionPreference = "Stop"
-$body = @{ usernameOrEmail = "demo_user"; password = "Demo@1234" } | ConvertTo-Json
+$username = if ($env:TEST_DEMO_USER) { $env:TEST_DEMO_USER } else { "demo_user" }
+$password = if ($env:TEST_DEMO_PASSWORD) { $env:TEST_DEMO_PASSWORD } else { "Demo@1234" }
+$body = @{ usernameOrEmail = $username; password = $password } | ConvertTo-Json
 $login = Invoke-RestMethod -Uri "http://localhost:8080/api/auth/login" -Method Post -Body $body -ContentType "application/json"
 $headers = @{ "Authorization" = "Bearer $($login.token)" }
 $streak = Invoke-RestMethod -Uri "http://localhost:8080/api/streaks" -Method Get -Headers $headers

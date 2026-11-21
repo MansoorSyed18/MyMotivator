@@ -2,8 +2,10 @@
 $ErrorActionPreference = "Stop"
 
 $baseUrl = "http://localhost:8080/api"
-$username = "demo_user"
-$password = "Demo@1234"
+$username = if ($env:TEST_DEMO_USER) { $env:TEST_DEMO_USER } else { "demo_user" }
+$password = if ($env:TEST_DEMO_PASSWORD) { $env:TEST_DEMO_PASSWORD } else { "Demo@1234" }
+$testNotificationEmail = if ($env:TEST_NOTIFICATION_EMAIL) { $env:TEST_NOTIFICATION_EMAIL } else { "test-notifications@example.com" }
+$testDynamicEmail = if ($env:TEST_NOTIFICATION_EMAIL) { $env:TEST_NOTIFICATION_EMAIL } else { "test-update@example.com" }
 
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " DAILYTRACK EMAIL NOTIFICATION SYSTEM - E2E VERIFICATION " -ForegroundColor Cyan
@@ -49,9 +51,9 @@ try {
     Write-Host "  -> Confirmed: Invalid email rejected with HTTP 400 Bad Request." -ForegroundColor Green
 }
 
-# Update common email to manu21syed@gmail.com
-Write-Host "  -> Setting common email to manu21syed@gmail.com..." -ForegroundColor Gray
-$validEmailPayload = @{ commonEmail = "manu21syed@gmail.com" } | ConvertTo-Json
+# Update common email
+Write-Host "  -> Setting common email to $testNotificationEmail..." -ForegroundColor Gray
+$validEmailPayload = @{ commonEmail = $testNotificationEmail } | ConvertTo-Json
 $updatedSettings = Invoke-RestMethod -Uri "$baseUrl/notifications/settings" -Method Put -Headers $headers -Body $validEmailPayload
 Write-Host "  -> Common email updated: $($updatedSettings.commonEmail)" -ForegroundColor Green
 
@@ -153,7 +155,6 @@ if ($nonEmailRecent.Count -eq 0) {
 
 # 7. Dynamic Common Email Update Test
 Write-Host "`n[STEP 7] Verifying Dynamic Common Email Updating..." -ForegroundColor Yellow
-$testDynamicEmail = "manu21syed+dynamicupdate@gmail.com"
 $updatePayload = @{ commonEmail = $testDynamicEmail } | ConvertTo-Json
 $dynSettings = Invoke-RestMethod -Uri "$baseUrl/notifications/settings" -Method Put -Headers $headers -Body $updatePayload
 Write-Host "  -> Updated common email to '$($dynSettings.commonEmail)'" -ForegroundColor Green
@@ -168,9 +169,9 @@ $dynTestRes = Invoke-RestMethod -Uri "$baseUrl/notifications/test" -Method Post 
 Write-Host "  -> Dynamic routing resolved recipient: $($dynTestRes.email.recipient) (Status: $($dynTestRes.email.status))" -ForegroundColor Green
 
 # Reset common email back
-$resetPayload = @{ commonEmail = "manu21syed@gmail.com" } | ConvertTo-Json
+$resetPayload = @{ commonEmail = $testNotificationEmail } | ConvertTo-Json
 Invoke-RestMethod -Uri "$baseUrl/notifications/settings" -Method Put -Headers $headers -Body $resetPayload
-Write-Host "  -> Reset common email back to 'manu21syed@gmail.com'." -ForegroundColor Gray
+Write-Host "  -> Reset common email back to '$testNotificationEmail'." -ForegroundColor Gray
 
 Write-Host "`n==========================================================" -ForegroundColor Cyan
 Write-Host " ALL E2E VERIFICATION CHECKS COMPLETED SUCCESSFULLY!       " -ForegroundColor Cyan

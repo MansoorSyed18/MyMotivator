@@ -10,9 +10,18 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Environment & IDE
+# Environment & Private Secrets
 .env
-.env.local
+.env.*
+!.env.example
+*.local.properties
+application-local.properties
+application-dev-local.properties
+*secret*
+*credentials*
+local-env.*
+
+# IDE & Operating System
 .idea/
 *.iml
 .vscode/

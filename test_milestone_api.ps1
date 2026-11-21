@@ -2,9 +2,11 @@
 $baseUrl = "http://localhost:8080/api"
 
 Write-Host "=== 1. AUTHENTICATING AS DEMO USER ==="
+$username = if ($env:TEST_DEMO_USER) { $env:TEST_DEMO_USER } else { "demo_user" }
+$password = if ($env:TEST_DEMO_PASSWORD) { $env:TEST_DEMO_PASSWORD } else { "Demo@1234" }
 $loginBody = @{
-    usernameOrEmail = "demo_user"
-    password = "Demo@1234"
+    usernameOrEmail = $username
+    password = $password
 } | ConvertTo-Json
 
 $loginRes = Invoke-RestMethod -Uri "$baseUrl/auth/login" -Method Post -Body $loginBody -ContentType "application/json"

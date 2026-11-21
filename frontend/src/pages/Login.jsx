@@ -115,16 +115,18 @@ const Login = () => {
             </button>
           </form>
 
-          {/* Quick Fill Demo Helper */}
-          <div className="mt-6 pt-6 border-t border-slate-800 text-center">
-            <button
-              type="button"
-              onClick={handleQuickDemo}
-              className="text-xs text-sky-400 hover:text-sky-300 underline font-medium"
-            >
-              Fill Demo Credentials (demo_user / Demo@1234)
-            </button>
-          </div>
+          {/* Quick Fill Demo Helper (Development Only) */}
+          {import.meta.env.DEV && (
+            <div className="mt-6 pt-6 border-t border-slate-800 text-center">
+              <button
+                type="button"
+                onClick={handleQuickDemo}
+                className="text-xs text-sky-400 hover:text-sky-300 underline font-medium"
+              >
+                Fill Demo Credentials (demo_user / Demo@1234)
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Footer */}

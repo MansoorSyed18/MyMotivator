@@ -2,8 +2,8 @@ $ErrorActionPreference = "Stop"
 
 $baseUrl = "http://localhost:8080/api"
 $frontendUrl = "http://localhost:5173"
-$username = "demo_user"
-$password = "Demo@1234"
+$username = if ($env:TEST_DEMO_USER) { $env:TEST_DEMO_USER } else { "demo_user" }
+$password = if ($env:TEST_DEMO_PASSWORD) { $env:TEST_DEMO_PASSWORD } else { "Demo@1234" }
 
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " DAILYTRACK STATE & CAPABILITY VERIFICATION SCRIPT " -ForegroundColor Cyan
