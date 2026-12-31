@@ -1,45 +1,27 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
-import { 
-  ResponsiveContainer, 
-  AreaChart, 
-  Area, 
-  BarChart, 
-  Bar, 
-  XAxis, 
-  YAxis, 
-  Tooltip, 
-  CartesianGrid, 
-  Legend 
-} from 'recharts';
-import { 
-  Brain, 
-  Sun, 
-  CloudSun, 
-  Moon, 
-  Flame, 
-  TrendingUp, 
-  TrendingDown, 
-  CheckCircle2, 
-  XCircle, 
-  Clock, 
-  Sparkles, 
-  AlertCircle, 
-  Award, 
-  RefreshCw, 
-  Calendar, 
-  Smile, 
-  Zap, 
+import {
+  Brain,
+  Sun,
+  CloudSun,
+  Moon,
+  Flame,
+  TrendingUp,
+  TrendingDown,
+  Sparkles,
+  AlertCircle,
+  Award,
+  RefreshCw,
+  Smile,
+  Zap,
   Info,
   ChevronLeft,
-  ChevronRight 
+  ChevronRight,
 } from 'lucide-react';
+import { MONTH_NAMES, getCurrentYearMonthKolkata } from '../utils/dateUtils';
 
 export default function ProductivityInsights() {
-  const today = new Date();
-  const currentActualYear = today.getFullYear();
-  const currentActualMonth = today.getMonth() + 1;
-
+  const { year: currentActualYear, month: currentActualMonth } = getCurrentYearMonthKolkata();
   const [period, setPeriod] = useState('weekly');
   const [monthlyYear, setMonthlyYear] = useState(currentActualYear);
   const [monthlyMonth, setMonthlyMonth] = useState(currentActualMonth);
@@ -48,13 +30,12 @@ export default function ProductivityInsights() {
 
   const isCurrentMonthly = monthlyYear === currentActualYear && monthlyMonth === currentActualMonth;
 
-  const fetchInsights = async (selectedPeriod, mYear = monthlyYear, mMonth = monthlyMonth) => {
+  const fetchInsights = async (selectedPeriod = period, mYear = monthlyYear, mMonth = monthlyMonth) => {
     try {
       setLoading(true);
       let url = `/analytics/productivity?period=${selectedPeriod}`;
       if (selectedPeriod === 'monthly') {
-        const dateStr = `${mYear}-${String(mMonth).padStart(2, '0')}-01`;
-        url += `&date=${dateStr}`;
+        url += `&date=${mYear}-${String(mMonth).padStart(2, '0')}-01`;
       }
       const res = await api.get(url);
       setData(res.data);
@@ -70,178 +51,107 @@ export default function ProductivityInsights() {
   }, [period, monthlyYear, monthlyMonth]);
 
   const changeMonthlyHorizon = (offset) => {
-    let newM = monthlyMonth + offset;
-    let newY = monthlyYear;
-    if (newM > 12) {
-      newM = 1;
-      newY += 1;
-    } else if (newM < 1) {
-      newM = 12;
-      newY -= 1;
-    }
-    if (newY > currentActualYear || (newY === currentActualYear && newM > currentActualMonth)) {
-      return;
-    }
-    setMonthlyYear(newY);
-    setMonthlyMonth(newM);
+    let m = monthlyMonth + offset;
+    let y = monthlyYear;
+    if (m > 12) { m = 1; y += 1; }
+    if (m < 1) { m = 12; y -= 1; }
+    if (y > currentActualYear || (y === currentActualYear && m > currentActualMonth)) return;
+    setMonthlyYear(y);
+    setMonthlyMonth(m);
   };
-
-  const monthlyHorizonLabel = new Date(monthlyYear, monthlyMonth - 1, 1).toLocaleDateString('en-US', {
-    month: 'short',
-    year: 'numeric'
-  });
 
   const getInsightStyle = (type) => {
-    switch (type) {
-      case 'POSITIVE':
-        return {
-          border: 'border-emerald-500/40',
-          bg: 'bg-emerald-950/20',
-          iconBg: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
-          badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
-          tag: 'Positive Strength'
-        };
-      case 'IMPROVEMENT':
-        return {
-          border: 'border-amber-500/40',
-          bg: 'bg-amber-950/20',
-          iconBg: 'bg-amber-500/10 text-amber-400 border-amber-500/30',
-          badge: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
-          tag: 'Growth Opportunity'
-        };
-      case 'NEUTRAL':
-      default:
-        return {
-          border: 'border-sky-500/40',
-          bg: 'bg-sky-950/20',
-          iconBg: 'bg-sky-500/10 text-sky-400 border-sky-500/30',
-          badge: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
-          tag: 'Pattern Observation'
-        };
+    if (type === 'POSITIVE') {
+      return {
+        card: 'bg-success-soft/45 border-success-border',
+        badge: 'bg-success-soft text-success border-success-border',
+        tag: 'Strength',
+      };
     }
+    if (type === 'IMPROVEMENT') {
+      return {
+        card: 'bg-warning-soft/45 border-warning-border',
+        badge: 'bg-warning-soft text-warning border-warning-border',
+        tag: 'Opportunity',
+      };
+    }
+    return {
+      card: 'bg-accent-soft/45 border-accent-border',
+      badge: 'bg-accent-soft text-accent border-accent-border',
+      tag: 'Observation',
+    };
   };
 
-  const getInsightIcon = (iconName) => {
-    switch (iconName) {
-      case 'sun':
-        return <Sun className="w-5 h-5 text-amber-400" />;
-      case 'zap':
-        return <Zap className="w-5 h-5 text-sky-400" />;
-      case 'flame':
-        return <Flame className="w-5 h-5 text-orange-400" />;
-      case 'trending-up':
-        return <TrendingUp className="w-5 h-5 text-emerald-400" />;
-      case 'trending-down':
-        return <TrendingDown className="w-5 h-5 text-rose-400" />;
-      case 'alert-circle':
-        return <AlertCircle className="w-5 h-5 text-amber-400" />;
-      default:
-        return <Sparkles className="w-5 h-5 text-sky-400" />;
+  const getInsightIcon = (name) => {
+    switch (name) {
+      case 'sun': return <Sun className="w-4 h-4 text-warning" />;
+      case 'zap': return <Zap className="w-4 h-4 text-accent" />;
+      case 'flame': return <Flame className="w-4 h-4 text-warning" />;
+      case 'trending-up': return <TrendingUp className="w-4 h-4 text-success" />;
+      case 'trending-down': return <TrendingDown className="w-4 h-4 text-danger" />;
+      case 'alert-circle': return <AlertCircle className="w-4 h-4 text-warning" />;
+      default: return <Sparkles className="w-4 h-4 text-accent" />;
     }
   };
 
   const getTimeWindowIcon = (name) => {
-    if (name === 'Morning') return <Sun className="w-5 h-5 text-amber-400" />;
-    if (name === 'Afternoon') return <CloudSun className="w-5 h-5 text-sky-400" />;
-    return <Moon className="w-5 h-5 text-indigo-400" />;
-  };
-
-  const CustomChartTooltip = ({ active, payload, label }) => {
-    if (active && payload && payload.length) {
-      const item = payload[0].payload;
-      return (
-        <div className="bg-slate-900/95 border border-slate-700 p-3 rounded-xl shadow-2xl text-xs space-y-1.5 backdrop-blur-md">
-          <p className="font-bold text-white flex items-center space-x-1">
-            <Calendar className="w-3.5 h-3.5 text-sky-400" />
-            <span>{item.date} ({item.dayOfWeek})</span>
-          </p>
-          <div className="text-emerald-400 font-semibold">
-            Completion: {item.completionRate}% ({item.completed}/{item.totalScheduled} tasks)
-          </div>
-          {item.moodScore !== null && (
-            <div className="text-amber-400">
-              Mood Check-in: {item.moodScore}/10 • Energy: {item.energyScore}/10
-            </div>
-          )}
-        </div>
-      );
-    }
-    return null;
+    if (name === 'Morning') return <Sun className="w-4 h-4 text-warning" />;
+    if (name === 'Afternoon') return <CloudSun className="w-4 h-4 text-accent" />;
+    return <Moon className="w-4 h-4 text-lavender" />;
   };
 
   return (
-    <div className="bg-slate-800/80 backdrop-blur-md border border-slate-700/60 rounded-2xl p-6 shadow-xl space-y-7 relative overflow-hidden">
-      {/* Background ambient light */}
-      <div className="absolute top-0 right-1/4 w-96 h-96 bg-gradient-to-b from-sky-500/10 via-indigo-500/5 to-transparent rounded-full blur-3xl pointer-events-none" />
-
-      {/* Header & Period Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-slate-700/60">
-        <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-500 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-sky-500/20">
-            <Brain className="w-6 h-6" />
+    <div className="lg-card p-5 sm:p-6 space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-borderSoft">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-lavender-soft border border-lavender-border flex items-center justify-center text-lavender">
+            <Brain className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center space-x-2">
-              <h2 className="text-xl sm:text-2xl font-black text-white">Productivity Intelligence</h2>
-              <span className="text-[11px] font-bold uppercase tracking-wider bg-sky-500/15 border border-sky-500/30 text-sky-300 px-2.5 py-0.5 rounded-full">
-                AI Analytics Engine
-              </span>
-            </div>
+            <h2 className="text-lg font-bold text-ink">Productivity Insights</h2>
             {data && (
-              <p className="text-xs text-slate-400 mt-1 font-mono">
+              <p className="text-xs text-ink-muted font-mono">
                 {data.startDate} to {data.endDate} • {data.dataCoverageSummary}
               </p>
             )}
           </div>
         </div>
 
-        {/* Period Selector Tabs */}
-        <div className="flex items-center space-x-2">
-          <div className="bg-slate-900/90 p-1 rounded-xl border border-slate-700 flex items-center">
+        <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+          <div className="bg-subtle p-1 h-9 rounded-xl border border-borderSoft inline-flex items-center">
             <button
+              type="button"
               onClick={() => setPeriod('weekly')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                period === 'weekly'
-                  ? 'bg-sky-500 text-white shadow-md shadow-sky-500/30'
-                  : 'text-slate-400 hover:text-white'
+              className={`h-7 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                period === 'weekly' ? 'bg-surface text-accent shadow-sm' : 'text-ink-muted hover:text-ink'
               }`}
             >
-              Weekly Horizon
+              Weekly
             </button>
             <button
+              type="button"
               onClick={() => setPeriod('monthly')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                period === 'monthly'
-                  ? 'bg-sky-500 text-white shadow-md shadow-sky-500/30'
-                  : 'text-slate-400 hover:text-white'
+              className={`h-7 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                period === 'monthly' ? 'bg-surface text-accent shadow-sm' : 'text-ink-muted hover:text-ink'
               }`}
             >
-              Monthly Horizon
+              Monthly
             </button>
           </div>
 
-          {/* Historical Month Stepper when Monthly Horizon is active */}
           {period === 'monthly' && (
-            <div className="flex items-center bg-slate-900/90 rounded-xl border border-slate-700 p-1 text-xs">
-              <button
-                onClick={() => changeMonthlyHorizon(-1)}
-                className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
-                title="Previous Month"
-              >
+            <div className="inline-flex items-center h-9 bg-surface rounded-xl border border-borderSoft px-1 text-xs">
+              <button type="button" onClick={() => changeMonthlyHorizon(-1)} className="w-7 h-7 inline-flex items-center justify-center text-ink-secondary hover:text-ink rounded-lg">
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
-              <span className="font-bold text-white px-2 font-mono min-w-[70px] text-center">
-                {monthlyHorizonLabel}
+              <span className="font-semibold text-ink px-2 font-mono whitespace-nowrap">
+                {MONTH_NAMES[monthlyMonth - 1].substring(0, 3)} {monthlyYear}
               </span>
               <button
+                type="button"
                 onClick={() => changeMonthlyHorizon(1)}
                 disabled={isCurrentMonthly}
-                className={`p-1.5 rounded-lg transition-colors ${
-                  isCurrentMonthly
-                    ? 'text-slate-600 cursor-not-allowed'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
-                }`}
-                title={isCurrentMonthly ? 'Current month reached' : 'Next Month'}
+                className={`w-7 h-7 inline-flex items-center justify-center rounded-lg ${isCurrentMonthly ? 'text-ink-faint cursor-not-allowed' : 'text-ink-secondary hover:text-ink'}`}
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
@@ -249,171 +159,63 @@ export default function ProductivityInsights() {
           )}
 
           <button
-            onClick={() => fetchInsights(period)}
-            className="p-2 text-slate-400 hover:text-white hover:bg-slate-700/60 rounded-xl transition-colors"
-            title="Refresh Intelligence Data"
+            type="button"
+            onClick={() => fetchInsights()}
+            className="w-9 h-9 inline-flex items-center justify-center text-ink-muted hover:text-accent bg-surface border border-borderSoft hover:bg-accent-soft rounded-xl transition-colors"
+            title="Refresh insights"
+            aria-label="Refresh insights"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-sky-400' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
 
       {loading ? (
-        <div className="py-20 text-center text-slate-400 text-xs space-y-3">
-          <div className="w-8 h-8 border-4 border-sky-500 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p>Analyzing productivity patterns, time windows, and mood correlation...</p>
-        </div>
+        <div className="py-12 text-center text-xs text-ink-muted">Analyzing patterns...</div>
       ) : !data ? (
-        <div className="py-12 text-center text-slate-400 text-xs">
-          <AlertCircle className="w-8 h-8 text-amber-400 mx-auto mb-2" />
-          <p>Failed to load productivity intelligence. Please check server connection.</p>
-        </div>
+        <div className="py-10 text-center text-xs text-ink-muted">Insights unavailable right now.</div>
       ) : (
         <>
-          {/* Section A: Key Performance Indicators */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* Completion Percentage */}
-            <div className="bg-slate-900/70 border border-slate-700/60 rounded-2xl p-4 flex flex-col justify-between">
-              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Overall Completion</span>
-              <div className="my-2">
-                <span className="text-3xl sm:text-4xl font-black text-white">{data.overallCompletionRate}%</span>
-                <div className="w-full bg-slate-800 rounded-full h-2 mt-2 overflow-hidden border border-slate-700">
-                  <div 
-                    className="bg-gradient-to-r from-sky-500 to-emerald-400 h-2 rounded-full transition-all duration-700"
-                    style={{ width: `${data.overallCompletionRate}%` }}
-                  />
-                </div>
-              </div>
-              <span className="text-[11px] text-slate-400">
-                {data.totalCompleted} of {data.totalScheduled} completed
-              </span>
-            </div>
-
-            {/* Time Peak Period */}
-            <div className="bg-slate-900/70 border border-amber-500/30 rounded-2xl p-4 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-amber-400 uppercase tracking-wider">Peak Time Window</span>
-                <Award className="w-4 h-4 text-amber-400" />
-              </div>
-              <div className="my-2">
-                <h3 className="text-2xl font-black text-white">{data.bestTimePeriod}</h3>
-                <p className="text-[11px] text-slate-400 mt-0.5">Highest execution follow-through</p>
-              </div>
-              <span className="text-[11px] text-amber-300 font-semibold">
-                Lowest: {data.lowestTimePeriod}
-              </span>
-            </div>
-
-            {/* Streak & Consistency */}
-            <div className="bg-slate-900/70 border border-orange-500/30 rounded-2xl p-4 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-orange-400 uppercase tracking-wider">Active Streak</span>
-                <Flame className="w-4 h-4 text-orange-400" />
-              </div>
-              <div className="my-2 flex items-baseline space-x-1.5">
-                <span className="text-3xl sm:text-4xl font-black text-white">{data.consistency.currentStreak}</span>
-                <span className="text-xs text-slate-400">days</span>
-              </div>
-              <span className="text-[11px] text-slate-400">
-                Best Record: <strong className="text-white">{data.consistency.longestStreak} days</strong>
-              </span>
-            </div>
-
-            {/* Period Comparison Trend */}
-            <div className={`bg-slate-900/70 rounded-2xl p-4 flex flex-col justify-between border ${
-              data.consistency.trendDirection === 'IMPROVED'
-                ? 'border-emerald-500/40'
-                : data.consistency.trendDirection === 'DECLINED'
-                ? 'border-rose-500/40'
-                : 'border-slate-700/60'
-            }`}>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Prior Period Trend</span>
-                {data.consistency.trendDirection === 'IMPROVED' ? (
-                  <TrendingUp className="w-4 h-4 text-emerald-400" />
-                ) : data.consistency.trendDirection === 'DECLINED' ? (
-                  <TrendingDown className="w-4 h-4 text-rose-400" />
-                ) : (
-                  <Info className="w-4 h-4 text-sky-400" />
-                )}
-              </div>
-              <div className="my-2">
-                <h3 className="text-2xl font-black text-white">
-                  {data.consistency.changePercentage > 0 ? `+${data.consistency.changePercentage}%` : `${data.consistency.changePercentage}%`}
-                </h3>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  vs previous {period.toLowerCase()} ({data.consistency.previousPeriodConsistencyRate}%)
-                </p>
-              </div>
-              <span className={`text-[11px] font-bold ${
-                data.consistency.trendDirection === 'IMPROVED' ? 'text-emerald-400' : data.consistency.trendDirection === 'DECLINED' ? 'text-rose-400' : 'text-slate-400'
-              }`}>
-                {data.consistency.trendDirection}
-              </span>
-            </div>
-          </div>
-
-          {/* Section B: Time-Based Productivity Comparison */}
-          <div className="bg-slate-900/60 border border-slate-700/60 rounded-2xl p-5 space-y-4">
+          {/* Time Window Performance */}
+          <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center space-x-2">
-                  <span>Time-of-Day Execution Performance</span>
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Comparing morning, afternoon, and evening task follow-through
-                </p>
-              </div>
-              <span className="text-xs bg-slate-800 text-slate-300 px-3 py-1 rounded-xl border border-slate-700 font-medium">
-                Peak: <strong className="text-amber-400">{data.bestTimePeriod}</strong>
+              <h3 className="text-sm font-bold text-ink">Best Productivity Time</h3>
+              <span className="text-xs text-ink-muted">
+                Strongest: <strong className="text-accent">{data.bestTimePeriod}</strong>
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {data.timeWindows.map((window) => (
-                <div 
-                  key={window.windowName} 
-                  className={`p-4 rounded-xl border transition-all ${
-                    window.isBest
-                      ? 'bg-gradient-to-b from-amber-500/10 to-slate-900/80 border-amber-500/40 shadow-lg shadow-amber-500/10'
-                      : window.isLowest
-                      ? 'bg-slate-900/80 border-slate-700/60'
-                      : 'bg-slate-900/60 border-slate-700/40'
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+              {(data.timeWindows || []).map((w) => (
+                <div
+                  key={w.windowName}
+                  className={`p-4 rounded-xl border flex flex-col justify-between gap-3 h-full min-w-0 ${
+                    w.isBest ? 'bg-accent-soft/50 border-accent-border' : 'bg-subtle/60 border-borderSoft'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center space-x-2">
-                      <div className="p-2 rounded-lg bg-slate-800/80 border border-slate-700">
-                        {getTimeWindowIcon(window.windowName)}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-lg bg-surface border border-borderSoft flex items-center justify-center flex-shrink-0">
+                        {getTimeWindowIcon(w.windowName)}
                       </div>
-                      <div>
-                        <h4 className="text-sm font-bold text-white">{window.windowName}</h4>
-                        <span className="text-[10px] text-slate-400">{window.timeRange}</span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-ink truncate">{w.windowName}</p>
+                        <p className="text-[11px] text-ink-muted truncate">{w.timeRange}</p>
                       </div>
                     </div>
-                    {window.isBest && (
-                      <span className="text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full">
-                        Peak Window
+                    {w.isBest && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-surface text-accent border border-accent-border flex-shrink-0">
+                        Best
                       </span>
                     )}
                   </div>
-
-                  <div className="mt-4">
-                    <div className="flex items-baseline justify-between mb-1">
-                      <span className="text-2xl font-black text-white">{window.completionRate}%</span>
-                      <span className="text-xs text-slate-400">
-                        {window.totalCompleted} / {window.totalScheduled} tasks
-                      </span>
+                  <div className="space-y-1.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-2xl font-extrabold text-ink leading-none tabular-nums">{w.completionRate}%</span>
+                      <span className="text-[11px] text-ink-muted whitespace-nowrap">{w.totalCompleted}/{w.totalScheduled}</span>
                     </div>
-                    <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden border border-slate-700/80">
-                      <div 
-                        className={`h-2 rounded-full ${
-                          window.isBest 
-                            ? 'bg-gradient-to-r from-amber-500 to-emerald-400' 
-                            : 'bg-sky-500'
-                        }`}
-                        style={{ width: `${window.completionRate}%` }}
-                      />
+                    <div className="w-full h-1.5 bg-surface rounded-full overflow-hidden border border-borderSoft">
+                      <div className="h-full bg-accent rounded-full" style={{ width: `${w.completionRate}%` }} />
                     </div>
                   </div>
                 </div>
@@ -421,137 +223,99 @@ export default function ProductivityInsights() {
             </div>
           </div>
 
-          {/* Section C: Personalized Intelligence Insights Cards */}
+          {/* Insight Cards */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center space-x-2">
-                  <Sparkles className="w-4 h-4 text-sky-400" />
-                  <span>Personalized Behavioral Insights & Coaching</span>
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Actionable takeaways generated from your actual consistency patterns
-                </p>
-              </div>
-              <span className="text-xs bg-slate-700/60 text-slate-300 px-2.5 py-0.5 rounded-full font-mono">
-                {data.insights.length} Insights
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {data.insights.map((insight) => {
-                const style = getInsightStyle(insight.type);
+            <h3 className="text-sm font-bold text-ink inline-flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-lavender" />
+              Personalized Observations ({data.insights?.length || 0})
+            </h3>
+            <div className="lg-insight-grid items-stretch">
+              {(data.insights || []).map((insight) => {
+                const st = getInsightStyle(insight.type);
                 return (
-                  <div
-                    key={insight.id}
-                    className={`p-4 rounded-xl border ${style.border} ${style.bg} backdrop-blur-sm flex flex-col justify-between space-y-3 shadow-md`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center space-x-2">
-                          <div className={`p-1.5 rounded-lg border ${style.iconBg}`}>
-                            {getInsightIcon(insight.icon)}
-                          </div>
-                          <h4 className="text-sm font-bold text-white">{insight.title}</h4>
-                        </div>
-                        <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${style.badge}`}>
-                          {style.tag}
+                  <div key={insight.id} className={`p-4 rounded-xl border flex flex-col justify-between gap-2.5 h-full min-w-0 ${st.card}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-7 h-7 rounded-lg bg-surface border border-borderSoft flex items-center justify-center flex-shrink-0">
+                          {getInsightIcon(insight.icon)}
                         </span>
+                        <h4 className="text-sm font-bold text-ink truncate">{insight.title}</h4>
                       </div>
-                      <p className="text-xs font-semibold text-slate-200 leading-relaxed">
-                        {insight.message}
-                      </p>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border flex-shrink-0 ${st.badge}`}>
+                        {st.tag}
+                      </span>
                     </div>
-
-                    <div className="pt-2 border-t border-slate-700/40 text-[11px] text-slate-400 italic">
-                      💡 {insight.explanation}
-                    </div>
+                    <p className="text-xs font-medium text-ink leading-relaxed">{insight.message}</p>
+                    <p className="text-[11px] text-ink-muted pt-2 border-t border-borderSoft/80">{insight.explanation}</p>
                   </div>
                 );
               })}
             </div>
           </div>
 
-          {/* Section D: Daily Productivity Progression Chart */}
-          <div className="bg-slate-900/60 border border-slate-700/60 rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center space-x-2">
-                  <TrendingUp className="w-4 h-4 text-sky-400" />
-                  <span>Daily Productivity Timeline</span>
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Completion curve across the active {period.toLowerCase()} period
+          {/* Observed Mood & Energy Association */}
+          {data.moodEnergyCorrelation && (
+            <div className="p-4 rounded-xl bg-subtle/60 border border-borderSoft flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-lavender">
+                  <Smile className="w-4 h-4" />
+                  <span>Observed Wellbeing Association</span>
+                </div>
+                <p className="text-xs text-ink-secondary leading-relaxed max-w-2xl">
+                  {data.moodEnergyCorrelation.correlationInsight}
                 </p>
               </div>
-            </div>
-
-            <div className="h-60 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={data.dailyTrends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="productivityGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#0ea5e9" stopOpacity={0.4}/>
-                      <stop offset="95%" stopColor="#0ea5e9" stopOpacity={0.0}/>
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.5} />
-                  <XAxis 
-                    dataKey="dayOfWeek" 
-                    stroke="#94a3b8" 
-                    tick={{ fontSize: 11 }}
-                    tickLine={false}
-                  />
-                  <YAxis 
-                    domain={[0, 100]} 
-                    ticks={[0, 25, 50, 75, 100]} 
-                    stroke="#94a3b8" 
-                    tick={{ fontSize: 11 }}
-                    tickLine={false}
-                  />
-                  <Tooltip content={<CustomChartTooltip />} />
-                  <Area
-                    type="monotone"
-                    dataKey="completionRate"
-                    stroke="#38bdf8"
-                    strokeWidth={2.5}
-                    fillOpacity={1}
-                    fill="url(#productivityGrad)"
-                    name="Completion %"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* Section E: Mood & Energy Observed Association Card */}
-          <div className="bg-slate-900/60 border border-slate-700/60 rounded-2xl p-5 flex flex-col md:flex-row items-center justify-between gap-5">
-            <div className="space-y-1">
-              <div className="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-rose-400">
-                <Smile className="w-4 h-4" />
-                <span>Well-Being & Focus Association</span>
-              </div>
-              <h4 className="text-base font-bold text-white">Mood & Energy Alignment</h4>
-              <p className="text-xs text-slate-300 leading-relaxed max-w-xl">
-                {data.moodEnergyCorrelation.correlationInsight}
-              </p>
-            </div>
-
-            <div className="flex items-center space-x-3 flex-shrink-0">
-              <div className="bg-slate-800/80 border border-amber-500/30 px-3.5 py-2.5 rounded-xl text-center">
-                <span className="text-[10px] text-slate-400 uppercase tracking-wider block">High Focus Energy</span>
-                <span className="text-base font-bold text-amber-400">
-                  {data.moodEnergyCorrelation.avgEnergyHighProductivityDays !== null ? `${data.moodEnergyCorrelation.avgEnergyHighProductivityDays}/10` : '—'}
-                </span>
-              </div>
-              <div className="bg-slate-800/80 border border-sky-500/30 px-3.5 py-2.5 rounded-xl text-center">
-                <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Low Focus Energy</span>
-                <span className="text-base font-bold text-sky-400">
-                  {data.moodEnergyCorrelation.avgEnergyLowProductivityDays !== null ? `${data.moodEnergyCorrelation.avgEnergyLowProductivityDays}/10` : '—'}
-                </span>
+              <div className="flex items-center gap-2.5 flex-shrink-0">
+                <div className="bg-surface border border-borderSoft px-3.5 py-2 rounded-xl text-center">
+                  <span className="text-[10px] uppercase text-ink-muted font-semibold block">High-Focus Energy</span>
+                  <span className="text-sm font-bold text-warning">
+                    {data.moodEnergyCorrelation.avgEnergyHighProductivityDays !== null
+                      ? `${data.moodEnergyCorrelation.avgEnergyHighProductivityDays}/10`
+                      : '—'}
+                  </span>
+                </div>
+                <div className="bg-surface border border-borderSoft px-3.5 py-2 rounded-xl text-center">
+                  <span className="text-[10px] uppercase text-ink-muted font-semibold block">Low-Focus Energy</span>
+                  <span className="text-sm font-bold text-accent">
+                    {data.moodEnergyCorrelation.avgEnergyLowProductivityDays !== null
+                      ? `${data.moodEnergyCorrelation.avgEnergyLowProductivityDays}/10`
+                      : '—'}
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
+          )}
+
+          {/* Previous Period Comparison Strip */}
+          {data.consistency && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-subtle/60 border border-borderSoft">
+                <span className="text-ink-muted block text-[11px]">Current Streak</span>
+                <strong className="text-base text-ink">{data.consistency.currentStreak} days</strong>
+              </div>
+              <div className="p-3 rounded-xl bg-subtle/60 border border-borderSoft">
+                <span className="text-ink-muted block text-[11px]">Longest Streak</span>
+                <strong className="text-base text-ink">{data.consistency.longestStreak} days</strong>
+              </div>
+              <div className="p-3 rounded-xl bg-subtle/60 border border-borderSoft">
+                <span className="text-ink-muted block text-[11px]">Prior Period Rate</span>
+                <strong className="text-base text-ink">{data.consistency.previousPeriodConsistencyRate}%</strong>
+              </div>
+              <div className="p-3 rounded-xl bg-subtle/60 border border-borderSoft flex items-center justify-between">
+                <div>
+                  <span className="text-ink-muted block text-[11px]">Trend</span>
+                  <strong className="text-sm text-ink">
+                    {data.consistency.changePercentage > 0 ? `+${data.consistency.changePercentage}%` : `${data.consistency.changePercentage}%`}
+                  </strong>
+                </div>
+                {data.consistency.trendDirection === 'IMPROVED' ? (
+                  <Award className="w-4 h-4 text-success" />
+                ) : (
+                  <Info className="w-4 h-4 text-ink-muted" />
+                )}
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

@@ -70,6 +70,8 @@ public class Activity {
     private int alarmMinutesBefore = 0; // 0 = at start time, 5/10/15/30 = minutes before
     @Column(length = 50)
     private String alarmSound = "gentle_chime";
+    private Integer alarmSnoozeMinutes = 5;
+    private Boolean alarmVibrationEnabled = true;
 
     // Email Recipient mode: COMMON (account-level) vs CUSTOM (schedule-level)
     @Column(length = 20)
@@ -148,6 +150,8 @@ public class Activity {
         private boolean alarmEnabled = false;
         private int alarmMinutesBefore = 0;
         private String alarmSound = "gentle_chime";
+        private Integer alarmSnoozeMinutes = 5;
+        private Boolean alarmVibrationEnabled = true;
         private String emailRecipientType = "COMMON";
         private String customRecipientEmail;
         private String customRecipientPhone;
@@ -184,6 +188,8 @@ public class Activity {
         public ActivityBuilder alarmEnabled(boolean alarmEnabled) { this.alarmEnabled = alarmEnabled; return this; }
         public ActivityBuilder alarmMinutesBefore(int alarmMinutesBefore) { this.alarmMinutesBefore = alarmMinutesBefore; return this; }
         public ActivityBuilder alarmSound(String alarmSound) { this.alarmSound = alarmSound; return this; }
+        public ActivityBuilder alarmSnoozeMinutes(Integer alarmSnoozeMinutes) { this.alarmSnoozeMinutes = alarmSnoozeMinutes; return this; }
+        public ActivityBuilder alarmVibrationEnabled(Boolean alarmVibrationEnabled) { this.alarmVibrationEnabled = alarmVibrationEnabled; return this; }
         public ActivityBuilder emailRecipientType(String emailRecipientType) { this.emailRecipientType = emailRecipientType; return this; }
         public ActivityBuilder customRecipientEmail(String customRecipientEmail) { this.customRecipientEmail = customRecipientEmail; return this; }
         public ActivityBuilder customRecipientPhone(String customRecipientPhone) { this.customRecipientPhone = customRecipientPhone; return this; }
@@ -222,6 +228,8 @@ public class Activity {
             a.alarmEnabled = this.alarmEnabled;
             a.alarmMinutesBefore = this.alarmMinutesBefore;
             a.alarmSound = this.alarmSound != null ? this.alarmSound : "gentle_chime";
+            a.alarmSnoozeMinutes = (this.alarmSnoozeMinutes != null && this.alarmSnoozeMinutes > 0) ? this.alarmSnoozeMinutes : 5;
+            a.alarmVibrationEnabled = this.alarmVibrationEnabled != null ? this.alarmVibrationEnabled : true;
             a.emailRecipientType = this.emailRecipientType != null ? this.emailRecipientType : "COMMON";
             a.customRecipientEmail = this.customRecipientEmail;
             a.customRecipientPhone = this.customRecipientPhone;
@@ -339,6 +347,12 @@ public class Activity {
 
     public String getAlarmSound() { return alarmSound != null ? alarmSound : "gentle_chime"; }
     public void setAlarmSound(String alarmSound) { this.alarmSound = alarmSound != null ? alarmSound : "gentle_chime"; }
+
+    public Integer getAlarmSnoozeMinutes() { return (alarmSnoozeMinutes != null && alarmSnoozeMinutes > 0) ? alarmSnoozeMinutes : 5; }
+    public void setAlarmSnoozeMinutes(Integer alarmSnoozeMinutes) { this.alarmSnoozeMinutes = (alarmSnoozeMinutes != null && alarmSnoozeMinutes > 0) ? alarmSnoozeMinutes : 5; }
+
+    public Boolean getAlarmVibrationEnabled() { return alarmVibrationEnabled != null ? alarmVibrationEnabled : true; }
+    public void setAlarmVibrationEnabled(Boolean alarmVibrationEnabled) { this.alarmVibrationEnabled = alarmVibrationEnabled != null ? alarmVibrationEnabled : true; }
 
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }

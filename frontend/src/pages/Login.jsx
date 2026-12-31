@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { CheckCircle2, Lock, Mail, ArrowRight, AlertCircle } from 'lucide-react';
+import { isNativeAndroid, isBackendUrlConfigured, getApiBaseUrl } from '../services/api';
+import { CheckCircle2, Lock, Mail, ArrowRight, AlertCircle, Server } from 'lucide-react';
 
-const Login = () => {
+export default function Login() {
   const [usernameOrEmail, setUsernameOrEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -11,6 +12,9 @@ const Login = () => {
 
   const { login } = useAuth();
   const navigate = useNavigate();
+  const onAndroid = isNativeAndroid();
+  const serverConfigured = isBackendUrlConfigured();
+  const currentServerUrl = getApiBaseUrl();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -38,90 +42,87 @@ const Login = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 py-12 bg-slate-950 relative overflow-hidden">
-      {/* Background ambient lighting */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-sky-500/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/4 w-80 h-80 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-
-      <div className="max-w-md w-full relative z-10">
-        {/* Brand header */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-tr from-sky-500 to-indigo-600 shadow-xl shadow-sky-500/20 mb-4">
-            <CheckCircle2 className="w-8 h-8 text-white" />
+    <div className="min-h-screen flex items-center justify-center px-4 py-12 bg-canvas">
+      <div className="max-w-md w-full space-y-6">
+        <div className="text-center space-y-2">
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-tr from-accent to-mist shadow-card text-white">
+            <CheckCircle2 className="w-7 h-7" />
           </div>
-          <h2 className="text-3xl font-extrabold text-white tracking-tight">
-            Welcome to <span className="bg-gradient-to-r from-sky-400 to-indigo-400 bg-clip-text text-transparent">LifeGrid</span>
-          </h2>
-          <p className="text-slate-400 text-sm mt-2">
-            Sign in to track your schedules, tasks & productivity
-          </p>
+          <h1 className="text-2xl font-bold text-ink tracking-tight">Welcome to MyMotivator</h1>
+          <p className="text-ink-muted text-sm">Sign in to manage your schedules, activities, and progress</p>
         </div>
 
-        {/* Form card */}
-        <div className="bg-slate-900/80 backdrop-blur-xl border border-slate-800 rounded-2xl p-8 shadow-2xl">
+        {onAndroid && (
+          <div
+            className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+              serverConfigured
+                ? 'bg-surface border-borderSoft text-ink-secondary'
+                : 'bg-warning-soft border-warning-border text-ink'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Server className="w-4 h-4 text-accent flex-shrink-0" />
+              <span className="truncate font-mono text-[11px]">
+                {serverConfigured ? currentServerUrl : 'Backend server URL not configured'}
+              </span>
+            </div>
+            <Link to="/settings" className="lg-btn-secondary py-1 px-2.5 text-[11px] flex-shrink-0">
+              {serverConfigured ? 'Server' : 'Configure'}
+            </Link>
+          </div>
+        )}
+
+        <div className="lg-card p-6 sm:p-8 shadow-cardHover">
           {error && (
-            <div className="mb-6 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-sm flex items-start space-x-2.5">
-              <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+            <div className="mb-5 p-3 rounded-xl bg-danger-soft border border-danger-border text-danger text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
-                Username or Email
-              </label>
+              <label className="lg-label">Username or Email</label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
-                  <Mail className="w-4 h-4" />
-                </div>
+                <Mail className="w-4 h-4 text-ink-faint absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={usernameOrEmail}
                   onChange={(e) => setUsernameOrEmail(e.target.value)}
                   placeholder="e.g. johndoe or user@example.com"
-                  className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-700/80 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors text-sm"
+                  className="lg-input pl-10"
                   required
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
-                Password
-              </label>
+              <label className="lg-label">Password</label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
-                  <Lock className="w-4 h-4" />
-                </div>
+                <Lock className="w-4 h-4 text-ink-faint absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-700/80 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors text-sm"
+                  className="lg-input pl-10"
                   required
                 />
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-semibold text-sm shadow-lg shadow-sky-500/25 flex items-center justify-center space-x-2 transition-all disabled:opacity-50"
-            >
+            <button type="submit" disabled={submitting} className="lg-btn-primary w-full py-2.5 text-sm">
               <span>{submitting ? 'Signing in...' : 'Sign In'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
 
-          {/* Quick Fill Demo Helper (Development Only) */}
           {import.meta.env.DEV && (
-            <div className="mt-6 pt-6 border-t border-slate-800 text-center">
+            <div className="mt-5 pt-5 border-t border-borderSoft text-center">
               <button
                 type="button"
                 onClick={handleQuickDemo}
-                className="text-xs text-sky-400 hover:text-sky-300 underline font-medium"
+                className="text-xs text-accent hover:text-accent-hover underline font-medium"
               >
                 Fill Demo Credentials (demo_user / Demo@1234)
               </button>
@@ -129,16 +130,13 @@ const Login = () => {
           )}
         </div>
 
-        {/* Footer */}
-        <p className="text-center text-sm text-slate-400 mt-6">
+        <p className="text-center text-sm text-ink-muted">
           Don't have an account?{' '}
-          <Link to="/register" className="text-sky-400 hover:text-sky-300 font-semibold">
+          <Link to="/register" className="text-accent hover:text-accent-hover font-semibold">
             Create an account
           </Link>
         </p>
       </div>
     </div>
   );
-};
-
-export default Login;
+}

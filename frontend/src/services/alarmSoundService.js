@@ -1,4 +1,4 @@
-// LifeGrid Web Audio Alarm Sound Synthesizer
+// MyMotivator Web Audio Alarm Sound Synthesizer
 // Pure browser-native audio synthesis - zero external audio asset dependencies
 
 let audioCtx = null;

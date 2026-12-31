@@ -1,5 +1,6 @@
 package com.lifegrid.controller;
 
+import com.lifegrid.dto.MonthlyAnalyticsDto;
 import com.lifegrid.dto.ProductivityIntelligenceDto;
 import com.lifegrid.dto.WeeklyAnalyticsDto;
 import com.lifegrid.model.User;
@@ -33,6 +34,14 @@ public class AnalyticsController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         User user = userService.getCurrentAuthenticatedUser();
         return ResponseEntity.ok(analyticsService.getWeeklyAnalytics(user, date));
+    }
+
+    @GetMapping("/monthly")
+    public ResponseEntity<MonthlyAnalyticsDto> getMonthlyAnalytics(
+            @RequestParam(required = false) Integer year,
+            @RequestParam(required = false) Integer month) {
+        User user = userService.getCurrentAuthenticatedUser();
+        return ResponseEntity.ok(analyticsService.getMonthlyAnalytics(user, year, month));
     }
 
     @GetMapping("/productivity")

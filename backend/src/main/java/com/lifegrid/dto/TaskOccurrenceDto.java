@@ -26,6 +26,8 @@ public class TaskOccurrenceDto {
     private boolean alarmEnabled;
     private int alarmMinutesBefore;
     private String alarmSound;
+    private Integer alarmSnoozeMinutes = 5;
+    private Boolean alarmVibrationEnabled = true;
 
     public TaskOccurrenceDto() {}
 
@@ -52,6 +54,8 @@ public class TaskOccurrenceDto {
         private boolean alarmEnabled;
         private int alarmMinutesBefore;
         private String alarmSound;
+        private Integer alarmSnoozeMinutes = 5;
+        private Boolean alarmVibrationEnabled = true;
 
         public TaskOccurrenceDtoBuilder id(Long id) { this.id = id; return this; }
         public TaskOccurrenceDtoBuilder activityId(Long activityId) { this.activityId = activityId; return this; }
@@ -71,6 +75,8 @@ public class TaskOccurrenceDto {
         public TaskOccurrenceDtoBuilder alarmEnabled(boolean alarmEnabled) { this.alarmEnabled = alarmEnabled; return this; }
         public TaskOccurrenceDtoBuilder alarmMinutesBefore(int alarmMinutesBefore) { this.alarmMinutesBefore = alarmMinutesBefore; return this; }
         public TaskOccurrenceDtoBuilder alarmSound(String alarmSound) { this.alarmSound = alarmSound; return this; }
+        public TaskOccurrenceDtoBuilder alarmSnoozeMinutes(Integer alarmSnoozeMinutes) { this.alarmSnoozeMinutes = alarmSnoozeMinutes; return this; }
+        public TaskOccurrenceDtoBuilder alarmVibrationEnabled(Boolean alarmVibrationEnabled) { this.alarmVibrationEnabled = alarmVibrationEnabled; return this; }
 
         public TaskOccurrenceDto build() {
             TaskOccurrenceDto d = new TaskOccurrenceDto();
@@ -92,6 +98,8 @@ public class TaskOccurrenceDto {
             d.alarmEnabled = this.alarmEnabled;
             d.alarmMinutesBefore = this.alarmMinutesBefore;
             d.alarmSound = this.alarmSound;
+            d.alarmSnoozeMinutes = (this.alarmSnoozeMinutes != null && this.alarmSnoozeMinutes > 0) ? this.alarmSnoozeMinutes : 5;
+            d.alarmVibrationEnabled = this.alarmVibrationEnabled != null ? this.alarmVibrationEnabled : true;
             return d;
         }
     }
@@ -149,4 +157,10 @@ public class TaskOccurrenceDto {
 
     public String getAlarmSound() { return alarmSound != null ? alarmSound : "gentle_chime"; }
     public void setAlarmSound(String alarmSound) { this.alarmSound = alarmSound; }
+
+    public Integer getAlarmSnoozeMinutes() { return (alarmSnoozeMinutes != null && alarmSnoozeMinutes > 0) ? alarmSnoozeMinutes : 5; }
+    public void setAlarmSnoozeMinutes(Integer alarmSnoozeMinutes) { this.alarmSnoozeMinutes = (alarmSnoozeMinutes != null && alarmSnoozeMinutes > 0) ? alarmSnoozeMinutes : 5; }
+
+    public Boolean getAlarmVibrationEnabled() { return alarmVibrationEnabled != null ? alarmVibrationEnabled : true; }
+    public void setAlarmVibrationEnabled(Boolean alarmVibrationEnabled) { this.alarmVibrationEnabled = alarmVibrationEnabled != null ? alarmVibrationEnabled : true; }
 }

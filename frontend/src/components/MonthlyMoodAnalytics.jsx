@@ -1,39 +1,31 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
-import { 
-  ResponsiveContainer, 
-  LineChart, 
-  Line, 
-  XAxis, 
-  YAxis, 
-  Tooltip, 
-  CartesianGrid 
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
 } from 'recharts';
-import { 
-  Smile, 
-  Zap, 
-  Calendar, 
-  ChevronLeft, 
-  ChevronRight, 
-  Sparkles, 
-  TrendingUp, 
+import {
+  Smile,
+  Zap,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Sparkles,
+  TrendingUp,
   Heart,
   MessageSquare,
   History,
-  CheckCircle2,
-  X
+  X,
 } from 'lucide-react';
-
-const MONTH_NAMES = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'
-];
+import { MONTH_NAMES, getCurrentYearMonthKolkata } from '../utils/dateUtils';
 
 export default function MonthlyMoodAnalytics() {
-  const today = new Date();
-  const currentActualYear = today.getFullYear();
-  const currentActualMonth = today.getMonth() + 1; // 1-12
-
+  const { year: currentActualYear, month: currentActualMonth } = getCurrentYearMonthKolkata();
   const [currentYear, setCurrentYear] = useState(currentActualYear);
   const [currentMonth, setCurrentMonth] = useState(currentActualMonth);
   const [data, setData] = useState(null);
@@ -41,186 +33,115 @@ export default function MonthlyMoodAnalytics() {
   const [showMonthPicker, setShowMonthPicker] = useState(false);
 
   const isCurrentMonth = currentYear === currentActualYear && currentMonth === currentActualMonth;
-  const isFutureMonth = (y, m) => {
-    if (y > currentActualYear) return true;
-    if (y === currentActualYear && m > currentActualMonth) return true;
-    return false;
-  };
-
-  const fetchMonthlyData = async (year, month) => {
-    try {
-      setLoading(true);
-      const res = await api.get(`/mood/monthly?year=${year}&month=${month}`);
-      setData(res.data);
-    } catch (err) {
-      console.error('Failed to load monthly mood analytics', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const isFutureMonth = (y, m) => y > currentActualYear || (y === currentActualYear && m > currentActualMonth);
 
   useEffect(() => {
-    fetchMonthlyData(currentYear, currentMonth);
+    const fetchMonthly = async () => {
+      try {
+        setLoading(true);
+        const res = await api.get(`/mood/monthly?year=${currentYear}&month=${currentMonth}`);
+        setData(res.data);
+      } catch (err) {
+        console.error('Failed to load monthly mood analytics', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchMonthly();
   }, [currentYear, currentMonth]);
 
   const changeMonth = (offset) => {
-    let newMonth = currentMonth + offset;
-    let newYear = currentYear;
-    if (newMonth > 12) {
-      newMonth = 1;
-      newYear += 1;
-    } else if (newMonth < 1) {
-      newMonth = 12;
-      newYear -= 1;
-    }
-    // Prevent navigating into the future
-    if (isFutureMonth(newYear, newMonth)) {
-      return;
-    }
-    setCurrentYear(newYear);
-    setCurrentMonth(newMonth);
+    let m = currentMonth + offset;
+    let y = currentYear;
+    if (m > 12) { m = 1; y += 1; }
+    if (m < 1) { m = 12; y -= 1; }
+    if (isFutureMonth(y, m)) return;
+    setCurrentYear(y);
+    setCurrentMonth(m);
   };
 
-  const selectSpecificMonthYear = (year, month) => {
-    if (isFutureMonth(year, month)) return;
-    setCurrentYear(year);
-    setCurrentMonth(month);
-    setShowMonthPicker(false);
-  };
-
-  const goToCurrentMonth = () => {
-    setCurrentYear(currentActualYear);
-    setCurrentMonth(currentActualMonth);
-    setShowMonthPicker(false);
-  };
-
-  const monthName = new Date(currentYear, currentMonth - 1, 1).toLocaleDateString('en-US', {
-    month: 'long',
-    year: 'numeric'
-  });
-
-  // Prepare full month array (1 to daysInMonth) so chart shows all days
+  const monthName = `${MONTH_NAMES[currentMonth - 1]} ${currentYear}`;
   const daysInMonth = data?.daysInMonth || 30;
   const logsMap = {};
-  if (data?.dailyLogs) {
-    data.dailyLogs.forEach((log) => {
-      const dayNum = parseInt(log.date.split('-')[2], 10);
-      logsMap[dayNum] = log;
-    });
-  }
+  (data?.dailyLogs || []).forEach((log) => {
+    logsMap[parseInt(log.date.split('-')[2], 10)] = log;
+  });
 
-  const chartData = [];
-  for (let d = 1; d <= daysInMonth; d++) {
+  const chartData = Array.from({ length: daysInMonth }, (_, i) => {
+    const d = i + 1;
     const log = logsMap[d];
-    chartData.push({
+    return {
       day: d,
       date: `${currentYear}-${String(currentMonth).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
       mood: log ? log.moodScore : null,
       energy: log ? log.energyScore : null,
-      notes: log ? log.notes : null
-    });
-  }
+      notes: log ? log.notes : null,
+    };
+  });
 
   const CustomTooltip = ({ active, payload, label }) => {
-    if (active && payload && payload.length) {
-      const item = payload[0].payload;
-      return (
-        <div className="bg-slate-900/95 border border-slate-700 p-3 rounded-xl shadow-2xl text-xs space-y-1.5 backdrop-blur-md">
-          <p className="font-bold text-white flex items-center space-x-1">
-            <Calendar className="w-3.5 h-3.5 text-sky-400" />
-            <span>Day {label} ({item.date})</span>
-          </p>
-          {item.mood !== null ? (
-            <>
-              <div className="flex items-center space-x-2 text-amber-400 font-semibold">
-                <Smile className="w-3.5 h-3.5" />
-                <span>Mood: {item.mood} / 10</span>
-              </div>
-              <div className="flex items-center space-x-2 text-sky-400 font-semibold">
-                <Zap className="w-3.5 h-3.5" />
-                <span>Energy: {item.energy} / 10</span>
-              </div>
-              {item.notes && (
-                <div className="mt-1 pt-1 border-t border-slate-800 text-slate-300 italic max-w-xs break-words">
-                  "{item.notes}"
-                </div>
-              )}
-            </>
-          ) : (
-            <p className="text-slate-500 italic">No check-in recorded</p>
-          )}
-        </div>
-      );
-    }
-    return null;
+    if (!active || !payload?.length) return null;
+    const item = payload[0].payload;
+    return (
+      <div className="bg-surface border border-borderSoft p-3 rounded-xl shadow-cardHover text-xs space-y-1">
+        <p className="font-bold text-ink">Day {label} ({item.date})</p>
+        {item.mood !== null ? (
+          <>
+            <p className="text-warning font-semibold">Mood: {item.mood} / 10</p>
+            <p className="text-accent font-semibold">Energy: {item.energy} / 10</p>
+            {item.notes && <p className="text-ink-muted italic max-w-xs pt-1 border-t border-borderSoft">"{item.notes}"</p>}
+          </>
+        ) : (
+          <p className="text-ink-faint italic">No check-in</p>
+        )}
+      </div>
+    );
   };
 
   const availableYears = [currentActualYear, currentActualYear - 1, currentActualYear - 2];
 
   return (
-    <div className="bg-slate-800/80 backdrop-blur-md border border-slate-700/60 rounded-2xl p-6 shadow-xl space-y-6">
-      {/* Header and Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-700/50">
+    <div className="lg-card p-5 sm:p-6 space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-borderSoft">
         <div>
-          <div className="flex items-center space-x-2 text-xs font-semibold uppercase tracking-wider text-rose-400">
+          <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-lavender">
             <Heart className="w-3.5 h-3.5" />
-            <span>Habit & Wellbeing Correlation</span>
+            <span>Optional Wellbeing Dimension</span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-white mt-1">
-            Monthly Mood & Energy Trends
-          </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Visualize your daily emotional rhythm, vitality levels, and monthly consistency.
-          </p>
+          <h2 className="text-lg font-bold text-ink mt-0.5">Monthly Mood & Energy Trends</h2>
+          <p className="text-xs text-ink-muted">Tracked independently from activity completion percentages.</p>
         </div>
 
-        {/* Month Navigation & Historical Picker Button */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Dedicated View Past Months Button */}
           <button
+            type="button"
             onClick={() => setShowMonthPicker(!showMonthPicker)}
-            className={`flex items-center space-x-1.5 px-3 py-2 text-xs font-bold rounded-xl border transition-all ${
-              showMonthPicker
-                ? 'bg-sky-500 text-white border-sky-400 shadow-md shadow-sky-500/20'
-                : 'bg-slate-900/80 hover:bg-slate-800 text-slate-300 hover:text-white border-slate-700'
-            }`}
-            title="Browse past recorded months"
+            className={showMonthPicker ? 'lg-btn-primary' : 'lg-btn-secondary'}
           >
-            <History className="w-3.5 h-3.5 text-sky-400" />
+            <History className="w-3.5 h-3.5" />
             <span>View Past Months</span>
           </button>
 
           {!isCurrentMonth && (
             <button
-              onClick={goToCurrentMonth}
-              className="px-2.5 py-2 text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 rounded-xl border border-emerald-500/30 transition-colors"
-              title="Jump back to current month"
+              type="button"
+              onClick={() => { setCurrentYear(currentActualYear); setCurrentMonth(currentActualMonth); }}
+              className="px-3 py-2 rounded-xl text-xs font-semibold bg-success-soft text-success border border-success-border"
             >
               Current Month
             </button>
           )}
 
-          {/* Stepper controls */}
-          <div className="flex items-center bg-slate-900 rounded-xl border border-slate-700 p-1">
-            <button
-              onClick={() => changeMonth(-1)}
-              className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
-              title="Previous Month"
-            >
+          <div className="flex items-center bg-surface rounded-xl border border-borderSoft p-1">
+            <button type="button" onClick={() => changeMonth(-1)} className="p-1.5 text-ink-secondary hover:text-ink hover:bg-subtle rounded-lg">
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="text-xs font-bold text-white px-3 min-w-[130px] text-center">
-              {monthName}
-            </span>
+            <span className="text-xs font-semibold text-ink px-2.5 min-w-[120px] text-center">{monthName}</span>
             <button
+              type="button"
               onClick={() => changeMonth(1)}
               disabled={isCurrentMonth}
-              className={`p-2 rounded-lg transition-colors ${
-                isCurrentMonth
-                  ? 'text-slate-600 cursor-not-allowed'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
-              }`}
-              title={isCurrentMonth ? 'Cannot navigate into future months' : 'Next Month'}
+              className={`p-1.5 rounded-lg ${isCurrentMonth ? 'text-ink-faint cursor-not-allowed' : 'text-ink-secondary hover:text-ink hover:bg-subtle'}`}
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -228,240 +149,151 @@ export default function MonthlyMoodAnalytics() {
         </div>
       </div>
 
-      {/* Month & Year Selection Interface (Toggled by "View Past Months") */}
       {showMonthPicker && (
-        <div className="bg-slate-900/95 border border-sky-500/30 rounded-2xl p-5 shadow-2xl space-y-4 animate-in fade-in duration-200">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-            <div className="flex items-center space-x-2">
-              <Calendar className="w-4 h-4 text-sky-400" />
-              <h3 className="text-sm font-bold text-white">Historical Month Selector</h3>
-            </div>
-            <button
-              onClick={() => setShowMonthPicker(false)}
-              className="p-1 text-slate-400 hover:text-white rounded-lg transition-colors"
-            >
+        <div className="bg-subtle/70 border border-borderSoft rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-ink inline-flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-accent" />
+              Select Month & Year
+            </span>
+            <button type="button" onClick={() => setShowMonthPicker(false)} className="p-1 text-ink-muted hover:text-ink">
               <X className="w-4 h-4" />
             </button>
           </div>
-
-          <div className="space-y-4">
-            {availableYears.map((yr) => (
-              <div key={yr} className="space-y-2">
-                <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">{yr}</div>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                  {MONTH_NAMES.map((name, idx) => {
-                    const mNum = idx + 1;
-                    const isFuture = isFutureMonth(yr, mNum);
-                    const isSelected = yr === currentYear && mNum === currentMonth;
-                    return (
-                      <button
-                        key={name}
-                        disabled={isFuture}
-                        onClick={() => selectSpecificMonthYear(yr, mNum)}
-                        className={`px-2.5 py-2 text-xs font-semibold rounded-xl border text-center transition-all ${
-                          isSelected
-                            ? 'bg-sky-500 text-white border-sky-400 shadow-md shadow-sky-500/30'
-                            : isFuture
-                            ? 'bg-slate-950/40 border-slate-800/40 text-slate-600 cursor-not-allowed'
-                            : 'bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white'
-                        }`}
-                      >
-                        {name.substring(0, 3)}
-                      </button>
-                    );
-                  })}
-                </div>
+          {availableYears.map((yr) => (
+            <div key={yr} className="space-y-1.5">
+              <div className="text-[11px] font-bold text-ink-muted">{yr}</div>
+              <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                {MONTH_NAMES.map((name, idx) => {
+                  const mNum = idx + 1;
+                  const disabled = isFutureMonth(yr, mNum);
+                  const selected = yr === currentYear && mNum === currentMonth;
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => { setCurrentYear(yr); setCurrentMonth(mNum); setShowMonthPicker(false); }}
+                      className={`py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
+                        selected
+                          ? 'bg-accent text-white border-accent'
+                          : disabled
+                            ? 'bg-surface/40 text-ink-faint border-borderSoft/50 cursor-not-allowed'
+                            : 'bg-surface text-ink-secondary border-borderSoft hover:bg-accent-soft hover:text-accent'
+                      }`}
+                    >
+                      {name.substring(0, 3)}
+                    </button>
+                  );
+                })}
               </div>
-            ))}
-          </div>
+            </div>
+          ))}
         </div>
       )}
 
-      {/* Metric Cards Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {/* Average Mood */}
-        <div className="bg-slate-900/60 border border-amber-500/30 rounded-2xl p-4 flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-subtle/60 border border-borderSoft flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-amber-400 uppercase tracking-wider">Average Mood</p>
-            <h3 className="text-3xl font-extrabold text-white mt-1">
-              {data ? data.averageMood : 0} <span className="text-base font-normal text-slate-400">/ 10</span>
-            </h3>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              {data && data.totalCheckIns > 0
-                ? data.averageMood >= 8
-                  ? 'High positivity month ✨'
-                  : data.averageMood >= 6
-                  ? 'Balanced mindset 🙂'
-                  : 'Low mood dip 🌧️'
-                : 'No check-ins recorded'}
+            <p className="text-[11px] font-semibold text-warning uppercase tracking-wide">Average Mood</p>
+            <p className="text-2xl font-extrabold text-ink mt-1">
+              {data ? data.averageMood : 0} <span className="text-xs font-normal text-ink-muted">/ 10</span>
             </p>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
-            <Smile className="w-6 h-6" />
+          <div className="w-10 h-10 rounded-xl bg-warning-soft text-warning flex items-center justify-center">
+            <Smile className="w-5 h-5" />
           </div>
         </div>
 
-        {/* Average Energy */}
-        <div className="bg-slate-900/60 border border-sky-500/30 rounded-2xl p-4 flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-subtle/60 border border-borderSoft flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-sky-400 uppercase tracking-wider">Average Energy</p>
-            <h3 className="text-3xl font-extrabold text-white mt-1">
-              {data ? data.averageEnergy : 0} <span className="text-base font-normal text-slate-400">/ 10</span>
-            </h3>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              {data && data.totalCheckIns > 0
-                ? data.averageEnergy >= 8
-                  ? 'Peak vitality month ⚡'
-                  : data.averageEnergy >= 6
-                  ? 'Steady daily stamina 🔋'
-                  : 'Rest required 🪫'
-                : 'No check-ins recorded'}
+            <p className="text-[11px] font-semibold text-accent uppercase tracking-wide">Average Energy</p>
+            <p className="text-2xl font-extrabold text-ink mt-1">
+              {data ? data.averageEnergy : 0} <span className="text-xs font-normal text-ink-muted">/ 10</span>
             </p>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400">
-            <Zap className="w-6 h-6" />
+          <div className="w-10 h-10 rounded-xl bg-accent-soft text-accent flex items-center justify-center">
+            <Zap className="w-5 h-5" />
           </div>
         </div>
 
-        {/* Check-ins Logged */}
-        <div className="bg-slate-900/60 border border-emerald-500/30 rounded-2xl p-4 flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-subtle/60 border border-borderSoft flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-emerald-400 uppercase tracking-wider">Check-ins Logged</p>
-            <h3 className="text-3xl font-extrabold text-white mt-1">
-              {data ? data.totalCheckIns : 0} <span className="text-base font-normal text-slate-400">/ {daysInMonth}</span>
-            </h3>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              {data && daysInMonth > 0 ? `${Math.round((data.totalCheckIns / daysInMonth) * 100)}% monthly coverage` : '0% coverage'}
+            <p className="text-[11px] font-semibold text-success uppercase tracking-wide">Check-ins</p>
+            <p className="text-2xl font-extrabold text-ink mt-1">
+              {data ? data.totalCheckIns : 0} <span className="text-xs font-normal text-ink-muted">/ {daysInMonth}</span>
             </p>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-            <Sparkles className="w-6 h-6" />
+          <div className="w-10 h-10 rounded-xl bg-success-soft text-success flex items-center justify-center">
+            <Sparkles className="w-5 h-5" />
           </div>
         </div>
       </div>
 
-      {/* Chart Section or Friendly Empty State */}
-      <div className="bg-slate-900/50 border border-slate-700/60 rounded-2xl p-5">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center space-x-2">
-            <TrendingUp className="w-4 h-4 text-sky-400" />
-            <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-              Daily Mood & Energy Progression ({monthName})
-            </h3>
-          </div>
-          {data && data.totalCheckIns > 0 && (
-            <div className="flex items-center space-x-4 text-xs font-semibold">
-              <span className="flex items-center space-x-1.5 text-amber-400">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>
-                <span>Mood (1–10)</span>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-ink inline-flex items-center gap-1.5">
+            <TrendingUp className="w-4 h-4 text-accent" />
+            Daily Progression ({monthName})
+          </h3>
+          {data?.totalCheckIns > 0 && (
+            <div className="flex items-center gap-3 text-xs font-semibold">
+              <span className="inline-flex items-center gap-1 text-warning">
+                <span className="w-2.5 h-2.5 rounded-full bg-warning" /> Mood
               </span>
-              <span className="flex items-center space-x-1.5 text-sky-400">
-                <span className="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block"></span>
-                <span>Energy (1–10)</span>
+              <span className="inline-flex items-center gap-1 text-accent">
+                <span className="w-2.5 h-2.5 rounded-full bg-accent" /> Energy
               </span>
             </div>
           )}
         </div>
 
         {loading ? (
-          <div className="h-64 flex items-center justify-center text-slate-400 text-xs">
-            <span>Loading monthly trends...</span>
-          </div>
+          <div className="h-56 flex items-center justify-center text-ink-muted text-xs">Loading trends...</div>
         ) : !data || data.totalCheckIns === 0 ? (
-          <div className="py-12 px-4 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mx-auto text-slate-500">
-              <Calendar className="w-6 h-6 text-slate-500" />
-            </div>
-            <h4 className="text-sm font-bold text-slate-200">No Check-in Data for {monthName}</h4>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto leading-relaxed">
-              No mood or energy ratings were recorded for this month. Historical records will automatically be visualized here whenever check-ins are logged.
-            </p>
-            {!isCurrentMonth && (
-              <button
-                onClick={goToCurrentMonth}
-                className="mt-2 inline-flex items-center space-x-1.5 px-3.5 py-1.5 bg-sky-500/20 hover:bg-sky-500/30 text-sky-400 text-xs font-semibold rounded-xl border border-sky-500/30 transition-colors"
-              >
-                <span>Return to Current Month</span>
-              </button>
-            )}
+          <div className="py-10 text-center bg-subtle/50 rounded-xl border border-dashed border-borderSoft space-y-2">
+            <p className="text-sm font-semibold text-ink">No check-ins recorded for {monthName}</p>
+            <p className="text-xs text-ink-muted">Mood and energy trends appear automatically once you check in.</p>
           </div>
         ) : (
-          <div className="h-64 sm:h-72 w-full">
+          <div className="h-64 w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.5} />
-                <XAxis 
-                  dataKey="day" 
-                  stroke="#94a3b8" 
-                  tick={{ fontSize: 11 }}
-                  tickLine={false}
-                />
-                <YAxis 
-                  domain={[0, 10]} 
-                  ticks={[2, 4, 6, 8, 10]} 
-                  stroke="#94a3b8" 
-                  tick={{ fontSize: 11 }}
-                  tickLine={false}
-                />
+              <LineChart data={chartData} margin={{ top: 8, right: 10, left: -20, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#D8E2DC" />
+                <XAxis dataKey="day" stroke="#62736F" tick={{ fontSize: 11 }} />
+                <YAxis domain={[0, 10]} ticks={[2, 4, 6, 8, 10]} stroke="#62736F" tick={{ fontSize: 11 }} />
                 <Tooltip content={<CustomTooltip />} />
-                <Line
-                  type="monotone"
-                  dataKey="mood"
-                  stroke="#f59e0b"
-                  strokeWidth={2.5}
-                  dot={{ fill: '#f59e0b', r: 3 }}
-                  activeDot={{ r: 6, fill: '#fbbf24', stroke: '#fff', strokeWidth: 2 }}
-                  connectNulls={true}
-                  name="Mood"
-                />
-                <Line
-                  type="monotone"
-                  dataKey="energy"
-                  stroke="#38bdf8"
-                  strokeWidth={2.5}
-                  dot={{ fill: '#38bdf8', r: 3 }}
-                  activeDot={{ r: 6, fill: '#7dd3fc', stroke: '#fff', strokeWidth: 2 }}
-                  connectNulls={true}
-                  name="Energy"
-                />
+                <Line type="monotone" dataKey="mood" stroke="#D5AD72" strokeWidth={2.5} dot={{ r: 3, fill: '#D5AD72' }} connectNulls name="Mood" />
+                <Line type="monotone" dataKey="energy" stroke="#6F9C91" strokeWidth={2.5} dot={{ r: 3, fill: '#6F9C91' }} connectNulls name="Energy" />
               </LineChart>
             </ResponsiveContainer>
           </div>
         )}
       </div>
 
-      {/* Monthly Notes List (Personal Reflection Journal Entries) */}
-      {data && data.dailyLogs && data.dailyLogs.filter(l => l.notes && l.notes.trim().length > 0).length > 0 ? (
-        <div className="bg-slate-900/40 border border-slate-700/60 rounded-2xl p-5">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center space-x-2 mb-3">
-            <MessageSquare className="w-3.5 h-3.5 text-sky-400" />
-            <span>Personal Reflection Journal Entries ({monthName})</span>
+      {data?.dailyLogs?.some((l) => l.notes && l.notes.trim()) && (
+        <div className="space-y-2.5 pt-3 border-t border-borderSoft">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-ink-secondary inline-flex items-center gap-1.5">
+            <MessageSquare className="w-3.5 h-3.5 text-accent" />
+            Reflection Notes ({monthName})
           </h4>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-60 overflow-y-auto pr-1">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {data.dailyLogs
-              .filter(l => l.notes && l.notes.trim().length > 0)
-              .map(log => (
-                <div key={log.id} className="bg-slate-800/60 border border-slate-700/50 p-3 rounded-xl text-xs space-y-1">
-                  <div className="flex items-center justify-between text-slate-400">
-                    <span className="font-bold text-white">
-                      {new Date(log.date + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+              .filter((l) => l.notes && l.notes.trim())
+              .map((log) => (
+                <div key={log.id} className="bg-subtle/60 border border-borderSoft p-3 rounded-xl text-xs space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-ink">
+                      {new Date(`${log.date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
                     </span>
-                    <span className="text-[11px] text-amber-400 font-medium">
-                      Mood: {log.moodScore} • Energy: {log.energyScore}
-                    </span>
+                    <span className="text-[11px] text-ink-muted">Mood {log.moodScore} • Energy {log.energyScore}</span>
                   </div>
-                  <p className="text-slate-300 italic text-[11px] leading-relaxed">
-                    "{log.notes}"
-                  </p>
+                  <p className="text-ink-secondary italic leading-relaxed">"{log.notes}"</p>
                 </div>
               ))}
           </div>
         </div>
-      ) : data && data.totalCheckIns > 0 ? (
-        <div className="p-4 bg-slate-900/30 rounded-xl border border-slate-800 text-xs text-slate-500 italic text-center">
-          No written reflection notes attached to check-ins for {monthName}.
-        </div>
-      ) : null}
+      )}
     </div>
   );
 }

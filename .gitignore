@@ -4,6 +4,15 @@
 **/target/
 *.class
 
+# Vercel & Deployment Artifacts
+.vercel/
+**/build/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+
 # Logs
 *.log
 npm-debug.log*
@@ -14,6 +23,7 @@ yarn-error.log*
 .env
 .env.*
 !.env.example
+!frontend/.env.example
 *.local.properties
 application-local.properties
 application-dev-local.properties

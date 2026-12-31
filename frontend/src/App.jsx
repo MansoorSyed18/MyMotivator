@@ -8,16 +8,18 @@ import Activities from './pages/Activities';
 import Schedules from './pages/Schedules';
 import Analytics from './pages/Analytics';
 import Notifications from './pages/Notifications';
+import Settings from './pages/Settings';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import AlarmManager from './components/AlarmManager';
+import MobileAppBridge from './components/MobileAppBridge';
 
 function AppLayout({ children }) {
   return (
-    <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col font-sans">
+    <div className="min-h-screen bg-canvas text-ink flex flex-col w-full min-w-0">
       <Navbar />
       <AlarmManager />
-      <main className="flex-1 pb-16">
+      <main className="flex-1 w-full min-w-0 pb-24">
         {children}
       </main>
     </div>
@@ -28,9 +30,18 @@ export default function App() {
   return (
     <AuthProvider>
       <Router>
+        <MobileAppBridge />
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route
+            path="/settings"
+            element={
+              <AppLayout>
+                <Settings />
+              </AppLayout>
+            }
+          />
 
           <Route
             path="/"

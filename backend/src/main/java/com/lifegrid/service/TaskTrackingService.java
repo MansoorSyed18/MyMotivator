@@ -282,6 +282,8 @@ public class TaskTrackingService {
                 .alarmEnabled(task.getActivity().isAlarmEnabled())
                 .alarmMinutesBefore(task.getActivity().getAlarmMinutesBefore())
                 .alarmSound(task.getActivity().getAlarmSound())
+                .alarmSnoozeMinutes(task.getActivity().getAlarmSnoozeMinutes())
+                .alarmVibrationEnabled(task.getActivity().getAlarmVibrationEnabled())
                 .build();
     }
 

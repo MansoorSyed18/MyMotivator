@@ -20,6 +20,15 @@ import {
   Square
 } from 'lucide-react';
 import { playSound, AVAILABLE_ALARM_SOUNDS } from '../services/alarmSoundService';
+import {
+  isNativeAlarmAvailable,
+  syncActivitiesToNativeAlarms,
+  cancelNativeAlarm,
+  addActivityToAndroidClockApp,
+  getClockSyncStatusMap,
+  getScheduledNativeAlarms,
+  previewAlarmSound,
+} from '../services/nativeAlarmService';
 
 const DAYS_OF_WEEK = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
 const SUPPORTED_PLACEHOLDERS = ['{taskName}', '{taskDate}', '{startTime}', '{endTime}', '{category}', '{status}', '{description}'];
@@ -38,6 +47,11 @@ const Schedules = () => {
   const [confirmBulkModal, setConfirmBulkModal] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [statusToast, setStatusToast] = useState(null);
+
+  // Native Android Alarm & Default Clock App status maps
+  const nativeAndroid = isNativeAlarmAvailable();
+  const [nativeAlarmMap, setNativeAlarmMap] = useState({});
+  const [clockSyncMap, setClockSyncMap] = useState({});
 
   // Form State
   const [formData, setFormData] = useState({
@@ -62,6 +76,8 @@ const Schedules = () => {
     alarmEnabled: false,
     alarmMinutesBefore: 0,
     alarmSound: 'gentle_chime',
+    alarmSnoozeMinutes: 5,
+    alarmVibrationEnabled: true,
     customMissedTemplate: '',
     customUpcomingTemplate: '',
     customCompletedTemplate: '',
@@ -70,11 +86,33 @@ const Schedules = () => {
     activeTemplateTab: 'MISSED' // 'MISSED', 'UPCOMING', 'COMPLETED', 'LATE'
   });
 
+  const refreshAlarmStatuses = async () => {
+    try {
+      const [nativeRes, clockMap] = await Promise.all([
+        getScheduledNativeAlarms(),
+        getClockSyncStatusMap(),
+      ]);
+      const map = {};
+      for (const item of nativeRes?.alarms || []) {
+        map[String(item.activityId)] = item;
+      }
+      setNativeAlarmMap(map);
+      setClockSyncMap(clockMap || {});
+    } catch (err) {
+      console.warn('Could not refresh native alarm statuses', err);
+    }
+  };
+
   const fetchActivities = async () => {
     try {
       setLoading(true);
       const res = await api.get('/activities');
-      setActivities(res.data);
+      const list = res.data || [];
+      setActivities(list);
+      if (nativeAndroid) {
+        await syncActivitiesToNativeAlarms(list, 'Asia/Kolkata');
+      }
+      await refreshAlarmStatuses();
     } catch (err) {
       console.error('Failed to load activities', err);
     } finally {
@@ -110,6 +148,8 @@ const Schedules = () => {
       alarmEnabled: false,
       alarmMinutesBefore: 0,
       alarmSound: 'gentle_chime',
+      alarmSnoozeMinutes: 5,
+      alarmVibrationEnabled: true,
       customMissedTemplate: '',
       customUpcomingTemplate: '',
       customCompletedTemplate: '',
@@ -153,6 +193,8 @@ const Schedules = () => {
       alarmEnabled: activity.alarmEnabled ?? false,
       alarmMinutesBefore: activity.alarmMinutesBefore ?? 0,
       alarmSound: activity.alarmSound || 'gentle_chime',
+      alarmSnoozeMinutes: activity.alarmSnoozeMinutes ?? 5,
+      alarmVibrationEnabled: activity.alarmVibrationEnabled ?? true,
       customMissedTemplate: activity.customMissedTemplate || '',
       customUpcomingTemplate: activity.customUpcomingTemplate || '',
       customCompletedTemplate: activity.customCompletedTemplate || '',
@@ -354,6 +396,9 @@ const Schedules = () => {
     }
     try {
       await api.delete(`/activities/${id}`);
+      if (nativeAndroid) {
+        await cancelNativeAlarm(id);
+      }
       setSelectedIds((prev) => prev.filter((item) => item !== id));
       setStatusToast({
         type: 'SUCCESS',
@@ -389,7 +434,13 @@ const Schedules = () => {
     if (selectedIds.length === 0) return;
     try {
       setBulkDeleting(true);
-      const res = await api.post('/activities/bulk-delete', { ids: selectedIds });
+      const idsToCancel = [...selectedIds];
+      const res = await api.post('/activities/bulk-delete', { ids: idsToCancel });
+      if (nativeAndroid) {
+        for (const id of idsToCancel) {
+          await cancelNativeAlarm(id);
+        }
+      }
       setSelectedIds([]);
       setConfirmBulkModal(false);
       setStatusToast({
@@ -416,25 +467,25 @@ const Schedules = () => {
   });
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <div className="lg-page">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-slate-800/80 backdrop-blur-md p-5 rounded-2xl border border-slate-700/60 shadow-xl">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 lg-card p-5">
         <div>
-          <div className="flex items-center space-x-2 text-xs font-semibold uppercase tracking-wider text-sky-400">
+          <div className="flex items-center space-x-2 text-xs font-semibold uppercase tracking-wider text-accent">
             <Calendar className="w-3.5 h-3.5" />
             <span>Routines & Schedules</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-1">
+          <h1 className="text-2xl font-bold text-ink mt-1">
             Schedule Management
           </h1>
-          <p className="text-slate-400 text-xs sm:text-sm mt-1">
+          <p className="text-ink-muted text-xs sm:text-sm mt-1">
             Configure recurring habits, flexible sessions, alarms, and automated notifications.
           </p>
         </div>
 
         <button
           onClick={openCreateModal}
-          className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-sky-500/20 transition-all self-start sm:self-auto"
+          className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-accent to-accent hover:from-accent-hover hover:to-accent-hover text-white text-xs font-semibold rounded-xl shadow-sm transition-all self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           <span>New Schedule</span>
@@ -443,22 +494,22 @@ const Schedules = () => {
 
       {/* Operation Status Toast */}
       {statusToast && (
-        <div className={`p-4 rounded-xl text-xs flex items-center justify-between border shadow-lg ${
+        <div className={`p-4 rounded-xl text-xs flex items-center justify-between border shadow-card ${
           statusToast.type === 'SUCCESS'
-            ? 'bg-emerald-950/40 text-emerald-300 border-emerald-500/40'
-            : 'bg-rose-950/40 text-rose-300 border-rose-500/40'
+            ? 'bg-success-soft text-success border-success-border'
+            : 'bg-danger-soft text-danger border-danger-border'
         }`}>
           <div className="flex items-center space-x-2.5">
             {statusToast.type === 'SUCCESS' ? (
-              <Check className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+              <Check className="w-4 h-4 text-success flex-shrink-0" />
             ) : (
-              <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0" />
+              <AlertCircle className="w-4 h-4 text-danger flex-shrink-0" />
             )}
             <span className="font-medium">{statusToast.text}</span>
           </div>
           <button
             onClick={() => setStatusToast(null)}
-            className="text-slate-400 hover:text-white ml-3"
+            className="text-ink-muted hover:text-ink ml-3"
           >
             <X className="w-4 h-4" />
           </button>
@@ -466,17 +517,17 @@ const Schedules = () => {
       )}
 
       {/* Filter Tabs & Bulk Actions Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-borderSoft pb-3">
         <div className="flex items-center space-x-2">
-          <Filter className="w-4 h-4 text-slate-500" />
+          <Filter className="w-4 h-4 text-ink-muted" />
           {['ALL', 'FIXED_WEEKLY', 'CUSTOMIZABLE', 'TEMPORARY'].map((type) => (
             <button
               key={type}
               onClick={() => setFilterType(type)}
               className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors ${
                 filterType === type
-                  ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-accent-soft text-accent border border-accent-border'
+                  : 'text-ink-muted hover:text-ink'
               }`}
             >
               {type.replace('_', ' ')}
@@ -487,12 +538,12 @@ const Schedules = () => {
         {/* Bulk Action Controls */}
         {filteredActivities.length > 0 && (
           <div className="flex items-center space-x-3 text-xs">
-            <label className="flex items-center space-x-2 text-slate-300 cursor-pointer select-none">
+            <label className="flex items-center space-x-2 text-ink-secondary cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={selectedIds.length === filteredActivities.length && filteredActivities.length > 0}
                 onChange={handleSelectAll}
-                className="w-4 h-4 rounded bg-slate-900 border-slate-700 text-sky-500 focus:ring-0 cursor-pointer"
+                className="w-4 h-4 rounded bg-surface border-borderSoft text-accent focus:ring-0 cursor-pointer"
               />
               <span className="font-medium">
                 {selectedIds.length === filteredActivities.length && filteredActivities.length > 0
@@ -503,12 +554,12 @@ const Schedules = () => {
 
             {selectedIds.length > 0 && (
               <>
-                <span className="text-sky-400 font-bold bg-sky-500/10 px-2 py-0.5 rounded-md border border-sky-500/20">
+                <span className="text-accent font-bold bg-accent-soft px-2 py-0.5 rounded-md border border-accent-border">
                   {selectedIds.length} selected
                 </span>
                 <button
                   onClick={() => setConfirmBulkModal(true)}
-                  className="flex items-center space-x-1.5 px-3 py-1.5 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 rounded-xl font-bold transition-all shadow-md shadow-rose-500/10"
+                  className="flex items-center space-x-1.5 px-3 py-1.5 bg-danger-soft hover:bg-danger-border/50 text-danger border border-danger-border rounded-xl font-bold transition-all shadow-md shadow-sm"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Delete Selected</span>
@@ -521,22 +572,22 @@ const Schedules = () => {
 
       {/* Activities Grid */}
       {loading ? (
-        <div className="p-16 text-center text-slate-400">
+        <div className="p-16 text-center text-ink-muted">
           <div className="w-8 h-8 border-4 border-sky-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
           <p className="text-sm">Loading activity schedules...</p>
         </div>
       ) : filteredActivities.length === 0 ? (
-        <div className="bg-slate-800/40 border border-dashed border-slate-700 rounded-2xl p-12 text-center">
-          <Calendar className="w-12 h-12 text-slate-600 mx-auto mb-3" />
-          <h3 className="text-base font-semibold text-slate-300">No schedules found</h3>
-          <p className="text-slate-500 text-sm mt-1">
+        <div className="lg-card border-dashed p-12 text-center">
+          <Calendar className="w-12 h-12 text-ink-faint mx-auto mb-3" />
+          <h3 className="text-base font-semibold text-ink-secondary">No schedules found</h3>
+          <p className="text-ink-muted text-sm mt-1">
             {filterType === 'ALL'
               ? 'Get started by creating your first scheduled activity!'
               : `No schedules match the '${filterType}' filter.`}
           </p>
           <button
             onClick={openCreateModal}
-            className="mt-4 inline-flex items-center space-x-2 px-4 py-2 bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold rounded-xl shadow transition-all"
+            className="mt-4 inline-flex items-center space-x-2 px-4 py-2 bg-accent hover:bg-accent-hover text-white text-xs font-bold rounded-xl shadow transition-all"
           >
             <Plus className="w-4 h-4" />
             <span>Add Schedule</span>
@@ -555,10 +606,10 @@ const Schedules = () => {
             return (
               <div
                 key={act.id}
-                className={`backdrop-blur-md rounded-2xl border p-5 flex flex-col justify-between transition-all shadow-lg ${
+                className={`backdrop-blur-md rounded-2xl border p-5 flex flex-col justify-between transition-all shadow-card ${
                   isSelected
-                    ? 'bg-slate-800/95 border-sky-500 ring-2 ring-sky-500/30 shadow-sky-500/10'
-                    : 'bg-slate-800/70 border-slate-700/60 hover:border-slate-600'
+                    ? 'bg-accent-soft/50 border-accent ring-2 ring-accent/20 shadow-card'
+                    : 'bg-surface border-borderSoft hover:border-slate-300'
                 }`}
               >
                 <div>
@@ -568,15 +619,15 @@ const Schedules = () => {
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => handleToggleSelect(act.id)}
-                        className="w-4 h-4 rounded bg-slate-900 border-slate-700 text-sky-500 focus:ring-0 cursor-pointer"
+                        className="w-4 h-4 rounded bg-surface border-borderSoft text-accent focus:ring-0 cursor-pointer"
                         title="Select schedule for bulk deletion"
                       />
                       <span className={`text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-md border ${
                         act.scheduleType === 'FIXED_WEEKLY'
-                          ? 'bg-sky-500/10 text-sky-400 border-sky-500/30'
+                          ? 'bg-accent-soft text-accent border-accent-border'
                           : act.scheduleType === 'TEMPORARY'
-                          ? 'bg-purple-500/10 text-purple-400 border-purple-500/30'
-                          : 'bg-indigo-500/10 text-indigo-400 border-indigo-500/30'
+                          ? 'bg-lavender-soft text-lavender border-lavender-border'
+                          : 'bg-lavender-soft text-lavender border-lavender-border'
                       }`}>
                         {act.scheduleType.replace('_', ' ')}
                       </span>
@@ -584,26 +635,26 @@ const Schedules = () => {
 
                     <span className={`text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-md border ${
                       act.priority === 'HIGH'
-                        ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+                        ? 'bg-danger-soft text-danger border-danger-border'
                         : act.priority === 'MEDIUM'
-                        ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
-                        : 'bg-slate-700/50 text-slate-400 border-slate-600'
+                        ? 'bg-warning-soft text-warning border-warning-border'
+                        : 'bg-subtle text-ink-muted border-borderSoft'
                     }`}>
                       {act.priority}
                     </span>
                   </div>
 
-                  <h3 className="text-lg font-bold text-white mb-1">{act.title}</h3>
+                  <h3 className="text-lg font-bold text-ink mb-1">{act.title}</h3>
                   {act.category && (
-                    <span className="text-xs text-sky-400/90 font-medium">{act.category}</span>
+                    <span className="text-xs text-accent font-medium">{act.category}</span>
                   )}
                   {act.description && (
-                    <p className="text-xs text-slate-400 mt-2 line-clamp-2">{act.description}</p>
+                    <p className="text-xs text-ink-muted mt-2 line-clamp-2">{act.description}</p>
                   )}
 
                   {/* Time Window */}
-                  <div className="mt-4 flex items-center space-x-2 text-xs font-mono text-slate-300 bg-slate-900/60 px-3 py-2 rounded-xl border border-slate-700/50">
-                    <Clock className="w-3.5 h-3.5 text-sky-400" />
+                  <div className="mt-4 flex items-center space-x-2 text-xs font-mono text-ink-secondary bg-subtle/70 px-3 py-2 rounded-xl border border-borderSoft">
+                    <Clock className="w-3.5 h-3.5 text-accent" />
                     <span>{act.startTime?.substring(0, 5)} - {act.endTime?.substring(0, 5)}</span>
                   </div>
 
@@ -617,8 +668,8 @@ const Schedules = () => {
                             key={day}
                             className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
                               isSelected
-                                ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
-                                : 'bg-slate-900/40 text-slate-600 border border-slate-800'
+                                ? 'bg-accent-soft text-accent border border-accent-border'
+                                : 'bg-subtle/50 text-ink-faint border border-borderSoft'
                             }`}
                           >
                             {day}
@@ -630,38 +681,78 @@ const Schedules = () => {
 
                   {/* Date range for temporary */}
                   {act.scheduleType === 'TEMPORARY' && act.startDate && (
-                    <div className="mt-3 text-[11px] text-purple-300 font-mono bg-purple-950/20 p-2 rounded-lg border border-purple-500/20">
+                    <div className="mt-3 text-[11px] text-lavender font-mono bg-lavender-soft p-2 rounded-lg border border-lavender-border">
                       Date Range: {act.startDate} to {act.endDate}
                     </div>
                   )}
 
                   {/* Alert Channel Badge & Preferences Preview */}
-                  <div className="mt-4 pt-3 border-t border-slate-700/50 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                  <div className="mt-4 pt-3 border-t border-borderSoft flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
                     <div className="flex items-center space-x-1.5">
-                      <span className="text-[11px] text-slate-500">Email:</span>
+                      <span className="text-[11px] text-ink-muted">Email:</span>
                       {act.emailAlert ? (
                         <span 
-                          className="flex items-center space-x-1 text-[11px] font-semibold text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2 py-0.5 rounded-md"
+                          className="flex items-center space-x-1 text-[11px] font-semibold text-accent bg-accent-soft border border-accent-border px-2 py-0.5 rounded-md"
                           title={act.emailRecipientType === 'CUSTOM' ? `Custom: ${act.customRecipientEmail}` : 'Common account email'}
                         >
                           <Mail className="w-3.5 h-3.5" />
                           <span>{act.emailRecipientType === 'CUSTOM' ? 'Custom' : 'Common'}</span>
                         </span>
                       ) : (
-                        <span className="text-[11px] text-slate-600 font-medium">Off</span>
+                        <span className="text-[11px] text-ink-faint font-medium">Off</span>
                       )}
                     </div>
 
                     {act.alarmEnabled && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center space-x-1">
-                        <Volume2 className="w-3 h-3 text-amber-400" />
-                        <span>Alarm ({act.alarmMinutesBefore === 0 ? 'at start' : `${act.alarmMinutesBefore}m prior`})</span>
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-warning-soft text-warning border-warning-border flex items-center space-x-1">
+                          <Volume2 className="w-3 h-3 text-warning" />
+                          <span>
+                            {nativeAndroid
+                              ? nativeAlarmMap[String(act.id)]?.scheduleStatus === 'SCHEDULED_EXACT'
+                                ? 'Native Exact'
+                                : nativeAlarmMap[String(act.id)]?.scheduleStatus === 'SCHEDULED_INEXACT'
+                                  ? 'Native Inexact'
+                                  : 'Alarm On'
+                              : `Alarm (${act.alarmMinutesBefore === 0 ? 'at start' : `${act.alarmMinutesBefore}m prior`})`}
+                          </span>
+                        </span>
+                        {nativeAndroid && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const existing = clockSyncMap[String(act.id)];
+                              if (existing && existing.status === 'REQUESTED') {
+                                const proceed = window.confirm(
+                                  `You already requested adding "${act.title}" to your Android Clock app. Adding it again may create a duplicate Clock alarm. Continue?`
+                                );
+                                if (!proceed) return;
+                              }
+                              const result = await addActivityToAndroidClockApp(act);
+                              setStatusToast({
+                                type: result?.ok ? 'SUCCESS' : 'ERROR',
+                                text: result?.message || 'Clock app request processed.',
+                              });
+                              refreshAlarmStatuses();
+                              setTimeout(() => setStatusToast(null), 5000);
+                            }}
+                            className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-lavender-soft hover:bg-lavender-border/50 text-lavender border border-lavender-border flex items-center space-x-1 transition-colors"
+                            title="Add alarm to Android default Clock app (user confirmation required)"
+                          >
+                            <Clock className="w-3 h-3" />
+                            <span>
+                              {clockSyncMap[String(act.id)]?.status === 'REQUESTED'
+                                ? 'Clock Requested'
+                                : 'Add to Clock'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
                     )}
 
                     {hasCustomTemplate && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 flex items-center space-x-1">
-                        <Sparkles className="w-3 h-3 text-indigo-400" />
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-lavender-soft text-lavender border border-lavender-border flex items-center space-x-1">
+                        <Sparkles className="w-3 h-3 text-lavender" />
                         <span>Custom Template</span>
                       </span>
                     )}
@@ -669,17 +760,17 @@ const Schedules = () => {
                 </div>
 
                 {/* Card Actions */}
-                <div className="mt-5 pt-3 border-t border-slate-700/50 flex items-center justify-end space-x-2">
+                <div className="mt-5 pt-3 border-t border-borderSoft flex items-center justify-end space-x-2">
                   <button
                     onClick={() => openEditModal(act)}
-                    className="p-2 text-slate-400 hover:text-sky-400 hover:bg-slate-700/50 rounded-lg transition-colors"
+                    className="p-2 text-ink-muted hover:text-accent hover:bg-subtle rounded-lg transition-colors"
                     title="Edit Schedule"
                   >
                     <Edit3 className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => handleDelete(act.id)}
-                    className="p-2 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors"
+                    className="p-2 text-ink-muted hover:text-danger hover:bg-rose-500/10 rounded-lg transition-colors"
                     title="Delete Activity"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -693,30 +784,30 @@ const Schedules = () => {
 
       {/* Confirmation Modal for Bulk Deletion */}
       {confirmBulkModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-slate-900 border border-slate-700/80 rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
-            <div className="flex items-center space-x-3 text-rose-400">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/35 backdrop-blur-sm">
+          <div className="bg-surface border border-borderSoft rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+            <div className="flex items-center space-x-3 text-danger">
               <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center flex-shrink-0">
-                <AlertTriangle className="w-5 h-5 text-rose-400" />
+                <AlertTriangle className="w-5 h-5 text-danger" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-white">Confirm Bulk Deletion</h3>
-                <p className="text-xs text-slate-400">Action cannot be undone directly</p>
+                <h3 className="text-base font-bold text-ink">Confirm Bulk Deletion</h3>
+                <p className="text-xs text-ink-muted">Action cannot be undone directly</p>
               </div>
             </div>
 
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Are you sure you want to deactivate <span className="font-bold text-white">{selectedIds.length}</span> selected schedule(s)?
+            <p className="text-xs text-ink-secondary leading-relaxed">
+              Are you sure you want to deactivate <span className="font-bold text-ink">{selectedIds.length}</span> selected schedule(s)?
             </p>
 
-            <div className="p-3 bg-slate-950/70 rounded-xl border border-slate-800 text-[11px] text-slate-400 space-y-1.5">
-              <p className="text-emerald-400 font-bold flex items-center space-x-1">
+            <div className="p-3 bg-subtle/70 rounded-xl border border-borderSoft text-[11px] text-ink-muted space-y-1.5">
+              <p className="text-success font-bold flex items-center space-x-1">
                 <Check className="w-3.5 h-3.5" />
                 <span>Zero-Data Loss Guarantee:</span>
               </p>
-              <p className="text-slate-300">• Past completed & missed task records remain 100% preserved.</p>
-              <p className="text-slate-300">• Heatmap consistency and productivity streak history are unchanged.</p>
-              <p className="text-slate-300">• Future unstarted occurrences are cleanly discarded.</p>
+              <p className="text-ink-secondary">• Past completed & missed task records remain 100% preserved.</p>
+              <p className="text-ink-secondary">• Heatmap consistency and productivity streak history are unchanged.</p>
+              <p className="text-ink-secondary">• Future unstarted occurrences are cleanly discarded.</p>
             </div>
 
             <div className="flex items-center justify-end space-x-3 pt-2">
@@ -724,7 +815,7 @@ const Schedules = () => {
                 type="button"
                 onClick={() => setConfirmBulkModal(false)}
                 disabled={bulkDeleting}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold rounded-xl transition-colors disabled:opacity-50"
+                className="px-4 py-2 bg-subtle hover:bg-slate-200 text-ink-secondary text-xs font-semibold rounded-xl transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -732,7 +823,7 @@ const Schedules = () => {
                 type="button"
                 onClick={handleBulkDelete}
                 disabled={bulkDeleting}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-rose-600/30 transition-all flex items-center space-x-2 disabled:opacity-50"
+                className="px-4 py-2 bg-danger hover:opacity-90 text-white text-xs font-bold rounded-xl shadow-card shadow-sm transition-all flex items-center space-x-2 disabled:opacity-50"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{bulkDeleting ? 'Deactivating...' : `Delete ${selectedIds.length} Schedule(s)`}</span>
@@ -744,23 +835,23 @@ const Schedules = () => {
 
       {/* Create / Edit Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl relative my-8 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-800">
-              <h3 className="text-lg font-bold text-white flex items-center space-x-2">
-                <Calendar className="w-5 h-5 text-sky-400" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/35 backdrop-blur-sm overflow-y-auto">
+          <div className="bg-surface border border-borderSoft rounded-2xl max-w-2xl w-full p-6 shadow-2xl relative my-8 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-4 border-b border-borderSoft">
+              <h3 className="text-lg font-bold text-ink flex items-center space-x-2">
+                <Calendar className="w-5 h-5 text-accent" />
                 <span>{editingActivity ? 'Edit Activity Schedule' : 'Create New Activity Schedule'}</span>
               </h3>
               <button
                 onClick={() => setModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg"
+                className="p-1 text-ink-muted hover:text-ink rounded-lg"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {error && (
-              <div className="my-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center space-x-2">
+              <div className="my-4 p-3 rounded-xl bg-danger-soft border border-danger-border text-danger text-xs flex items-center space-x-2">
                 <AlertCircle className="w-4 h-4 flex-shrink-0" />
                 <span>{error}</span>
               </div>
@@ -770,7 +861,7 @@ const Schedules = () => {
               {/* Section 1: Basic Activity Details */}
               <div className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                  <label className="block text-xs font-semibold text-ink-secondary uppercase tracking-wider mb-1.5">
                     Activity Title *
                   </label>
                   <input
@@ -778,20 +869,20 @@ const Schedules = () => {
                     value={formData.title}
                     onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                     placeholder="e.g. Reading a book, Evening Cardio & Fitness"
-                    className="w-full px-3.5 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-500 text-sm"
+                    className="w-full px-3.5 py-2 bg-surface border border-borderSoft rounded-xl text-ink placeholder-ink-faint focus:outline-none focus:border-accent text-sm"
                     required
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                    <label className="block text-xs font-semibold text-ink-secondary uppercase tracking-wider mb-1.5">
                       Category
                     </label>
                     <select
                       value={formData.category}
                       onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 focus:outline-none focus:border-sky-500 text-sm"
+                      className="w-full px-3 py-2 bg-surface border border-borderSoft rounded-xl text-ink focus:outline-none focus:border-accent text-sm"
                     >
                       <option value="Work">Work</option>
                       <option value="Study">Study</option>
@@ -802,13 +893,13 @@ const Schedules = () => {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                    <label className="block text-xs font-semibold text-ink-secondary uppercase tracking-wider mb-1.5">
                       Priority
                     </label>
                     <select
                       value={formData.priority}
                       onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
-                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 focus:outline-none focus:border-sky-500 text-sm"
+                      className="w-full px-3 py-2 bg-surface border border-borderSoft rounded-xl text-ink focus:outline-none focus:border-accent text-sm"
                     >
                       <option value="LOW">Low</option>
                       <option value="MEDIUM">Medium</option>
@@ -818,13 +909,13 @@ const Schedules = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                  <label className="block text-xs font-semibold text-ink-secondary uppercase tracking-wider mb-1.5">
                     Schedule Type
                   </label>
                   <select
                     value={formData.scheduleType}
                     onChange={(e) => setFormData({ ...formData, scheduleType: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 focus:outline-none focus:border-sky-500 text-sm"
+                    className="w-full px-3 py-2 bg-surface border border-borderSoft rounded-xl text-ink focus:outline-none focus:border-accent text-sm"
                   >
                     <option value="FIXED_WEEKLY">Fixed Weekly (Standard every week)</option>
                     <option value="CUSTOMIZABLE">Customizable (Specific selected days)</option>
@@ -835,27 +926,27 @@ const Schedules = () => {
                 {/* Time Range */}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                    <label className="block text-xs font-semibold text-ink-secondary uppercase tracking-wider mb-1.5">
                       Start Time *
                     </label>
                     <input
                       type="time"
                       value={formData.startTime}
                       onChange={(e) => setFormData({ ...formData, startTime: e.target.value })}
-                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 text-sm focus:outline-none focus:border-sky-500"
+                      className="w-full px-3 py-2 bg-surface border border-borderSoft rounded-xl text-ink text-sm focus:outline-none focus:border-accent"
                       required
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                    <label className="block text-xs font-semibold text-ink-secondary uppercase tracking-wider mb-1.5">
                       End Time *
                     </label>
                     <input
                       type="time"
                       value={formData.endTime}
                       onChange={(e) => setFormData({ ...formData, endTime: e.target.value })}
-                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 text-sm focus:outline-none focus:border-sky-500"
+                      className="w-full px-3 py-2 bg-surface border border-borderSoft rounded-xl text-ink text-sm focus:outline-none focus:border-accent"
                       required
                     />
                   </div>
@@ -864,7 +955,7 @@ const Schedules = () => {
                 {/* Days of week selector for Fixed or Customizable */}
                 {formData.scheduleType !== 'TEMPORARY' && (
                   <div>
-                    <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                    <label className="block text-xs font-semibold text-ink-secondary uppercase tracking-wider mb-1.5">
                       Active Days of the Week
                     </label>
                     <div className="grid grid-cols-7 gap-1.5">
@@ -877,8 +968,8 @@ const Schedules = () => {
                             onClick={() => handleToggleDay(day)}
                             className={`py-2 text-[10px] font-bold rounded-lg border transition-all ${
                               isSelected
-                                ? 'bg-sky-500 text-white border-sky-400 shadow-md shadow-sky-500/20'
-                                : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700'
+                                ? 'bg-accent text-white border-accent shadow-sm'
+                                : 'bg-surface text-ink-muted border-borderSoft hover:border-borderSoft'
                             }`}
                           >
                             {day.substring(0, 3)}
@@ -893,27 +984,27 @@ const Schedules = () => {
                 {formData.scheduleType === 'TEMPORARY' && (
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                      <label className="block text-xs font-semibold text-ink-secondary uppercase tracking-wider mb-1.5">
                         Start Date *
                       </label>
                       <input
                         type="date"
                         value={formData.startDate}
                         onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
-                        className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 text-sm focus:outline-none focus:border-sky-500"
+                        className="w-full px-3 py-2 bg-surface border border-borderSoft rounded-xl text-ink text-sm focus:outline-none focus:border-accent"
                         required={formData.scheduleType === 'TEMPORARY'}
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                      <label className="block text-xs font-semibold text-ink-secondary uppercase tracking-wider mb-1.5">
                         End Date *
                       </label>
                       <input
                         type="date"
                         value={formData.endDate}
                         onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
-                        className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 text-sm focus:outline-none focus:border-sky-500"
+                        className="w-full px-3 py-2 bg-surface border border-borderSoft rounded-xl text-ink text-sm focus:outline-none focus:border-accent"
                         required={formData.scheduleType === 'TEMPORARY'}
                       />
                     </div>
@@ -921,7 +1012,7 @@ const Schedules = () => {
                 )}
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                  <label className="block text-xs font-semibold text-ink-secondary uppercase tracking-wider mb-1.5">
                     Description / Notes (Optional)
                   </label>
                   <textarea
@@ -929,67 +1020,67 @@ const Schedules = () => {
                     value={formData.description}
                     onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                     placeholder="Additional instructions or notes..."
-                    className="w-full px-3.5 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-500 text-sm"
+                    className="w-full px-3.5 py-2 bg-surface border border-borderSoft rounded-xl text-ink placeholder-ink-faint focus:outline-none focus:border-accent text-sm"
                   />
                 </div>
               </div>
 
               {/* Section 2: Email Notification Preferences */}
-              <div className="pt-4 border-t border-slate-800 space-y-4">
+              <div className="pt-4 border-t border-borderSoft space-y-4">
                 <div className="flex items-center space-x-2">
-                  <Bell className="w-4 h-4 text-sky-400" />
-                  <h4 className="text-sm font-bold text-white uppercase tracking-wider">
+                  <Bell className="w-4 h-4 text-accent" />
+                  <h4 className="text-sm font-bold text-ink uppercase tracking-wider">
                     Notification Message Preferences
                   </h4>
                 </div>
 
                 {/* Event Notification Toggles */}
-                <div className="bg-slate-950/80 p-4 rounded-xl border border-slate-800 space-y-3">
-                  <span className="text-xs font-semibold text-slate-300 block">Automatic Event Triggers</span>
+                <div className="bg-subtle/70 p-4 rounded-xl border border-borderSoft space-y-3">
+                  <span className="text-xs font-semibold text-ink-secondary block">Automatic Event Triggers</span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <label className="flex items-center space-x-2.5 text-xs text-slate-300 cursor-pointer">
+                    <label className="flex items-center space-x-2.5 text-xs text-ink-secondary cursor-pointer">
                       <input
                         type="checkbox"
                         checked={formData.notifyOnMissed}
                         onChange={(e) => setFormData({ ...formData, notifyOnMissed: e.target.checked })}
-                        className="rounded bg-slate-900 border-slate-700 text-sky-500 focus:ring-0"
+                        className="rounded bg-surface border-borderSoft text-accent focus:ring-0"
                       />
                       <span>Task Missed Alert (Automatic)</span>
                     </label>
 
-                    <label className="flex items-center space-x-2.5 text-xs text-slate-300 cursor-pointer">
+                    <label className="flex items-center space-x-2.5 text-xs text-ink-secondary cursor-pointer">
                       <input
                         type="checkbox"
                         checked={formData.notifyOnUpcoming}
                         onChange={(e) => setFormData({ ...formData, notifyOnUpcoming: e.target.checked })}
-                        className="rounded bg-slate-900 border-slate-700 text-sky-500 focus:ring-0"
+                        className="rounded bg-surface border-borderSoft text-accent focus:ring-0"
                       />
                       <span>Upcoming Reminder</span>
                     </label>
 
-                    <label className="flex items-center space-x-2.5 text-xs text-slate-300 cursor-pointer">
+                    <label className="flex items-center space-x-2.5 text-xs text-ink-secondary cursor-pointer">
                       <input
                         type="checkbox"
                         checked={formData.notifyOnCompletion}
                         onChange={(e) => setFormData({ ...formData, notifyOnCompletion: e.target.checked })}
-                        className="rounded bg-slate-900 border-slate-700 text-sky-500 focus:ring-0"
+                        className="rounded bg-surface border-borderSoft text-accent focus:ring-0"
                       />
                       <span>Task Completed (Optional)</span>
                     </label>
 
-                    <label className="flex items-center space-x-2.5 text-xs text-slate-300 cursor-pointer">
+                    <label className="flex items-center space-x-2.5 text-xs text-ink-secondary cursor-pointer">
                       <input
                         type="checkbox"
                         checked={formData.notifyOnLateCompletion}
                         onChange={(e) => setFormData({ ...formData, notifyOnLateCompletion: e.target.checked })}
-                        className="rounded bg-slate-900 border-slate-700 text-sky-500 focus:ring-0"
+                        className="rounded bg-surface border-borderSoft text-accent focus:ring-0"
                       />
                       <span>Late Completion (Optional)</span>
                     </label>
                   </div>
 
                   {formData.notifyOnUpcoming && (
-                    <div className="pt-2 flex items-center space-x-3 text-xs text-slate-400">
+                    <div className="pt-2 flex items-center space-x-3 text-xs text-ink-muted">
                       <span>Remind me</span>
                       <input
                         type="number"
@@ -997,7 +1088,7 @@ const Schedules = () => {
                         max="120"
                         value={formData.reminderMinutesBefore}
                         onChange={(e) => setFormData({ ...formData, reminderMinutesBefore: parseInt(e.target.value) || 15 })}
-                        className="w-16 px-2 py-1 bg-slate-900 border border-slate-700 rounded-lg text-white text-center"
+                        className="w-16 px-2 py-1 bg-surface border border-borderSoft rounded-lg text-ink text-center"
                       />
                       <span>minutes before start time</span>
                     </div>
@@ -1005,75 +1096,75 @@ const Schedules = () => {
                 </div>
 
                 {/* Email Delivery & Recipient Routing */}
-                <div className="bg-slate-950/80 p-4 rounded-xl border border-slate-800 space-y-4">
+                <div className="bg-subtle/70 p-4 rounded-xl border border-borderSoft space-y-4">
                   <div>
-                    <span className="text-xs font-semibold text-slate-300 block">Email Delivery & Recipient Routing</span>
-                    <span className="text-[11px] text-slate-500">Enable automated Gmail notifications and configure common or custom email recipients.</span>
+                    <span className="text-xs font-semibold text-ink-secondary block">Email Delivery & Recipient Routing</span>
+                    <span className="text-[11px] text-ink-muted">Enable automated Gmail notifications and configure common or custom email recipients.</span>
                   </div>
 
                   {/* Channel Checkbox */}
                   <div>
                     <label className={`flex items-center space-x-2 border p-2.5 rounded-xl cursor-pointer transition-all ${
                       formData.emailAlert
-                        ? 'bg-sky-500/10 border-sky-500/40 text-sky-300'
-                        : 'bg-slate-900/60 border-slate-800 text-slate-400'
+                        ? 'bg-accent-soft border-accent-border text-accent'
+                        : 'bg-subtle/70 border-borderSoft text-ink-muted'
                     }`}>
                       <input
                         type="checkbox"
                         checked={formData.emailAlert}
                         onChange={(e) => setFormData({ ...formData, emailAlert: e.target.checked })}
-                        className="rounded bg-slate-900 border-slate-700 text-sky-500 focus:ring-0"
+                        className="rounded bg-surface border-borderSoft text-accent focus:ring-0"
                       />
-                      <Mail className="w-4 h-4 text-sky-400" />
+                      <Mail className="w-4 h-4 text-accent" />
                       <span className="text-xs font-semibold">Enable Email Notifications (Gmail SMTP)</span>
                     </label>
                   </div>
 
                   {/* Email Recipient Selection */}
                   {formData.emailAlert && (
-                    <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800/80 space-y-3">
+                    <div className="p-3 rounded-xl bg-subtle/80 border border-borderSoft/80 space-y-3">
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-2 text-xs font-semibold text-sky-400">
+                        <div className="flex items-center space-x-2 text-xs font-semibold text-accent">
                           <Mail className="w-3.5 h-3.5" />
                           <span>Recipient Email Routing</span>
                         </div>
-                        <span className="text-[10px] text-slate-400">Per-schedule recipient selection</span>
+                        <span className="text-[10px] text-ink-muted">Per-schedule recipient selection</span>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                         <label className={`flex items-start space-x-2 p-2.5 rounded-xl border cursor-pointer transition-all ${
                           formData.emailRecipientType === 'COMMON'
-                            ? 'bg-sky-500/10 border-sky-500/30 text-white'
-                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                            ? 'bg-accent-soft border-accent-border text-ink'
+                            : 'bg-surface border-borderSoft text-ink-muted hover:text-ink'
                         }`}>
                           <input
                             type="radio"
                             name="emailRecipientType"
                             checked={formData.emailRecipientType === 'COMMON'}
                             onChange={() => setFormData({ ...formData, emailRecipientType: 'COMMON' })}
-                            className="mt-0.5 text-sky-500 focus:ring-0"
+                            className="mt-0.5 text-accent focus:ring-0"
                           />
                           <div>
-                            <span className="font-semibold block text-slate-200">Common account email (Default)</span>
-                            <span className="text-[10px] text-slate-400">Routes to your saved account common notification email</span>
+                            <span className="font-semibold block text-ink">Common account email (Default)</span>
+                            <span className="text-[10px] text-ink-muted">Routes to your saved account common notification email</span>
                           </div>
                         </label>
 
                         <label className={`flex items-start space-x-2 p-2.5 rounded-xl border cursor-pointer transition-all ${
                           formData.emailRecipientType === 'CUSTOM'
-                            ? 'bg-sky-500/10 border-sky-500/30 text-white'
-                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                            ? 'bg-accent-soft border-accent-border text-ink'
+                            : 'bg-surface border-borderSoft text-ink-muted hover:text-ink'
                         }`}>
                           <input
                             type="radio"
                             name="emailRecipientType"
                             checked={formData.emailRecipientType === 'CUSTOM'}
                             onChange={() => setFormData({ ...formData, emailRecipientType: 'CUSTOM' })}
-                            className="mt-0.5 text-sky-500 focus:ring-0"
+                            className="mt-0.5 text-accent focus:ring-0"
                           />
                           <div>
-                            <span className="font-semibold block text-slate-200">Custom email address</span>
-                            <span className="text-[10px] text-slate-400">Route alerts for this schedule to a specific inbox</span>
+                            <span className="font-semibold block text-ink">Custom email address</span>
+                            <span className="text-[10px] text-ink-muted">Route alerts for this schedule to a specific inbox</span>
                           </div>
                         </label>
                       </div>
@@ -1085,9 +1176,9 @@ const Schedules = () => {
                             value={formData.customRecipientEmail}
                             onChange={(e) => setFormData({ ...formData, customRecipientEmail: e.target.value })}
                             placeholder="Custom recipient email (e.g. task-alerts@example.com)"
-                            className="w-full px-3 py-2 bg-slate-950 border border-sky-500/50 rounded-xl text-white text-xs font-mono focus:outline-none focus:border-sky-400"
+                            className="w-full px-3 py-2 bg-surface border border-accent rounded-xl text-ink text-xs font-mono focus:outline-none focus:border-accent"
                           />
-                          <p className="text-[10px] text-slate-400">
+                          <p className="text-[10px] text-ink-muted">
                             Must be a valid email address. If blank or invalid, notifications will fail without silent fallback.
                           </p>
                         </div>
@@ -1099,25 +1190,25 @@ const Schedules = () => {
                 {/* Template Mode Selection */}
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-300">Message Content System</span>
+                    <span className="text-xs font-semibold text-ink-secondary">Message Content System</span>
                     <div className="flex items-center space-x-3 text-xs">
-                      <label className="flex items-center space-x-1.5 cursor-pointer text-slate-300">
+                      <label className="flex items-center space-x-1.5 cursor-pointer text-ink-secondary">
                         <input
                           type="radio"
                           name="templateMode"
                           checked={formData.templateMode === 'DEFAULT'}
                           onChange={() => setFormData({ ...formData, templateMode: 'DEFAULT' })}
-                          className="text-sky-500 focus:ring-0"
+                          className="text-accent focus:ring-0"
                         />
                         <span>Default automatic message (Recommended)</span>
                       </label>
-                      <label className="flex items-center space-x-1.5 cursor-pointer text-slate-300">
+                      <label className="flex items-center space-x-1.5 cursor-pointer text-ink-secondary">
                         <input
                           type="radio"
                           name="templateMode"
                           checked={formData.templateMode === 'CUSTOM'}
                           onChange={() => setFormData({ ...formData, templateMode: 'CUSTOM' })}
-                          className="text-sky-500 focus:ring-0"
+                          className="text-accent focus:ring-0"
                         />
                         <span>Custom message template</span>
                       </label>
@@ -1126,9 +1217,9 @@ const Schedules = () => {
 
                   {/* Custom Template Editor */}
                   {formData.templateMode === 'CUSTOM' && (
-                    <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
+                    <div className="bg-surface p-4 rounded-xl border border-borderSoft space-y-3">
                       {/* Event Tabs */}
-                      <div className="flex items-center space-x-2 border-b border-slate-800 pb-2.5">
+                      <div className="flex items-center space-x-2 border-b border-borderSoft pb-2.5">
                         {[
                           { id: 'MISSED', label: 'Missed Task' },
                           { id: 'UPCOMING', label: 'Upcoming Reminder' },
@@ -1141,8 +1232,8 @@ const Schedules = () => {
                             onClick={() => setFormData({ ...formData, activeTemplateTab: tab.id })}
                             className={`text-xs px-2.5 py-1 rounded-md font-semibold transition-colors ${
                               formData.activeTemplateTab === tab.id
-                                ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30'
-                                : 'text-slate-400 hover:text-white'
+                                ? 'bg-accent-soft text-accent border border-accent-border'
+                                : 'text-ink-muted hover:text-ink'
                             }`}
                           >
                             {tab.label}
@@ -1153,7 +1244,7 @@ const Schedules = () => {
                       {/* Dynamic Placeholders Helper */}
                       <div>
                         <div className="flex items-center justify-between mb-1">
-                          <span className="text-[11px] font-semibold text-slate-400">Click to insert dynamic placeholder:</span>
+                          <span className="text-[11px] font-semibold text-ink-muted">Click to insert dynamic placeholder:</span>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           {SUPPORTED_PLACEHOLDERS.map((ph) => (
@@ -1161,7 +1252,7 @@ const Schedules = () => {
                               key={ph}
                               type="button"
                               onClick={() => insertPlaceholder(ph)}
-                              className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-sky-300 border border-sky-500/30 transition-all"
+                              className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface hover:bg-subtle text-accent border border-sky-500/30 transition-all"
                             >
                               + {ph}
                             </button>
@@ -1175,16 +1266,16 @@ const Schedules = () => {
                         value={getActiveTemplateValue()}
                         onChange={(e) => setActiveTemplateValue(e.target.value)}
                         placeholder="Hi! You missed {taskName}, scheduled for {taskDate} between {startTime} and {endTime}. Please try to complete it in your next available session."
-                        className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white text-xs font-mono focus:outline-none focus:border-sky-500"
+                        className="w-full px-3 py-2 bg-surface border border-borderSoft rounded-xl text-ink text-xs font-mono focus:outline-none focus:border-accent"
                       />
 
                       {/* Live Preview Box */}
-                      <div className="bg-slate-900/90 border border-sky-500/20 rounded-xl p-3 space-y-1.5">
-                        <div className="flex items-center space-x-1.5 text-[11px] font-bold text-sky-400">
+                      <div className="bg-subtle border border-sky-500/20 rounded-xl p-3 space-y-1.5">
+                        <div className="flex items-center space-x-1.5 text-[11px] font-bold text-accent">
                           <Sparkles className="w-3.5 h-3.5" />
                           <span>Live Message Preview ({formData.activeTemplateTab.replace('_', ' ')}):</span>
                         </div>
-                        <p className="text-xs text-slate-200 leading-relaxed font-sans bg-slate-950 p-2.5 rounded-lg border border-slate-800">
+                        <p className="text-xs text-ink leading-relaxed font-sans bg-surface p-2.5 rounded-lg border border-borderSoft">
                           {getLivePreview()}
                         </p>
                       </div>
@@ -1192,10 +1283,10 @@ const Schedules = () => {
                   )}
 
                   {formData.templateMode === 'DEFAULT' && (
-                    <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800 text-xs text-slate-400 leading-relaxed flex items-start space-x-2">
-                      <Info className="w-4 h-4 text-sky-400 flex-shrink-0 mt-0.5" />
+                    <div className="bg-subtle/60 p-3 rounded-xl border border-borderSoft text-xs text-ink-muted leading-relaxed flex items-start space-x-2">
+                      <Info className="w-4 h-4 text-accent flex-shrink-0 mt-0.5" />
                       <div>
-                        <strong className="text-slate-200">Built-in smart templates active:</strong> Automatically generates rich multipart HTML & text emails with your task title, scheduled date, exact start/end times, category encouragement, and weekly progress.
+                        <strong className="text-ink">Built-in smart templates active:</strong> Automatically generates rich multipart HTML & text emails with your task title, scheduled date, exact start/end times, category encouragement, and weekly progress.
                       </div>
                     </div>
                   )}
@@ -1203,36 +1294,36 @@ const Schedules = () => {
               </div>
 
               {/* Section 2B: Smart Mobile & Browser Alarm Configuration */}
-              <div className="pt-4 border-t border-slate-800 space-y-4">
+              <div className="pt-4 border-t border-borderSoft space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center space-x-2">
-                    <Volume2 className="w-4 h-4 text-amber-400" />
-                    <h4 className="text-sm font-bold text-white uppercase tracking-wider">
+                    <Volume2 className="w-4 h-4 text-warning" />
+                    <h4 className="text-sm font-bold text-ink uppercase tracking-wider">
                       Smart Activity Alarm
                     </h4>
                   </div>
-                  <label className="flex items-center space-x-2 text-xs text-amber-400 cursor-pointer">
+                  <label className="flex items-center space-x-2 text-xs text-warning cursor-pointer">
                     <input
                       type="checkbox"
                       checked={formData.alarmEnabled}
                       onChange={(e) => setFormData({ ...formData, alarmEnabled: e.target.checked })}
-                      className="rounded bg-slate-900 border-slate-700 text-amber-500 focus:ring-0"
+                      className="rounded bg-surface border-borderSoft text-warning focus:ring-0"
                     />
                     <span className="font-bold">Enable Alarm</span>
                   </label>
                 </div>
 
                 {formData.alarmEnabled && (
-                  <div className="bg-slate-950/80 p-4 rounded-xl border border-amber-500/20 space-y-3">
+                  <div className="bg-subtle/70 p-4 rounded-xl border border-warning-border space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                        <label className="block text-xs font-semibold text-ink-secondary uppercase tracking-wider mb-1">
                           Trigger Timing
                         </label>
                         <select
                           value={formData.alarmMinutesBefore}
                           onChange={(e) => setFormData({ ...formData, alarmMinutesBefore: parseInt(e.target.value, 10) })}
-                          className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-slate-100 text-xs focus:outline-none focus:border-amber-500"
+                          className="w-full px-3 py-2 bg-surface border border-borderSoft rounded-xl text-ink text-xs focus:outline-none focus:border-warning"
                         >
                           <option value="0">At Activity Start Time ({formData.startTime || '09:00'})</option>
                           <option value="5">5 minutes before start</option>
@@ -1243,14 +1334,14 @@ const Schedules = () => {
                       </div>
 
                       <div>
-                        <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                        <label className="block text-xs font-semibold text-ink-secondary uppercase tracking-wider mb-1">
                           Alarm Sound Tone
                         </label>
                         <div className="flex items-center space-x-2">
                           <select
                             value={formData.alarmSound}
                             onChange={(e) => setFormData({ ...formData, alarmSound: e.target.value })}
-                            className="flex-1 px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-slate-100 text-xs focus:outline-none focus:border-amber-500"
+                            className="flex-1 px-3 py-2 bg-surface border border-borderSoft rounded-xl text-ink text-xs focus:outline-none focus:border-warning"
                           >
                             {AVAILABLE_ALARM_SOUNDS.map((s) => (
                               <option key={s.id} value={s.id}>{s.label}</option>
@@ -1258,9 +1349,9 @@ const Schedules = () => {
                           </select>
                           <button
                             type="button"
-                            onClick={() => playSound(formData.alarmSound)}
-                            className="px-3 py-2 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-bold rounded-xl border border-amber-500/30 transition-colors flex items-center space-x-1"
-                            title="Preview synthesized alarm audio"
+                            onClick={() => (nativeAndroid ? previewAlarmSound(formData.alarmSound) : playSound(formData.alarmSound))}
+                            className="px-3 py-2 bg-warning-soft hover:bg-warning-border/50 text-warning text-xs font-bold rounded-xl border border-warning-border transition-colors flex items-center space-x-1"
+                            title="Preview alarm audio"
                           >
                             <Volume2 className="w-3.5 h-3.5" />
                             <span>Preview</span>
@@ -1268,26 +1359,60 @@ const Schedules = () => {
                         </div>
                       </div>
                     </div>
-                    <p className="text-[11px] text-slate-400">
-                      When the trigger time arrives, an audible alarm will ring in your browser with options to Stop or Snooze.
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <label className="block text-xs font-semibold text-ink-secondary uppercase tracking-wider mb-1">
+                          Snooze Duration
+                        </label>
+                        <select
+                          value={formData.alarmSnoozeMinutes}
+                          onChange={(e) => setFormData({ ...formData, alarmSnoozeMinutes: parseInt(e.target.value, 10) })}
+                          className="w-full px-3 py-2 bg-surface border border-borderSoft rounded-xl text-ink text-xs focus:outline-none focus:border-warning"
+                        >
+                          <option value="5">5 minutes</option>
+                          <option value="10">10 minutes</option>
+                          <option value="15">15 minutes</option>
+                          <option value="20">20 minutes</option>
+                          <option value="30">30 minutes</option>
+                        </select>
+                      </div>
+
+                      <div className="flex items-end">
+                        <label className="w-full flex items-center space-x-2.5 px-3 py-2 bg-surface border border-borderSoft rounded-xl text-xs text-ink cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={formData.alarmVibrationEnabled}
+                            onChange={(e) => setFormData({ ...formData, alarmVibrationEnabled: e.target.checked })}
+                            className="rounded bg-surface border-slate-600 text-warning focus:ring-0"
+                          />
+                          <span>Vibrate while alarm rings</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <p className="text-[11px] text-ink-muted">
+                      {nativeAndroid
+                        ? 'A. MyMotivator Native Alarm schedules directly with Android AlarmManager (works when minimized, locked, or after reboot). You can also request adding a copy to your default Clock app from the schedule card.'
+                        : 'When the trigger time arrives, an audible alarm will ring in your browser with options to Stop or Snooze. Install the Android APK for lock-screen native alarms.'}
                     </p>
                   </div>
                 )}
               </div>
 
               {/* Submit Buttons */}
-              <div className="pt-4 border-t border-slate-800 flex items-center justify-end space-x-3">
+              <div className="pt-4 border-t border-borderSoft flex items-center justify-end space-x-3">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
+                  className="px-4 py-2 text-xs font-semibold text-ink-muted hover:text-ink"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-5 py-2 bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-sky-500/20 transition-all disabled:opacity-50"
+                  className="px-5 py-2 bg-gradient-to-r from-accent to-accent hover:from-accent-hover hover:to-accent-hover text-white text-xs font-semibold rounded-xl shadow-sm transition-all disabled:opacity-50"
                 >
                   {submitting ? 'Saving...' : editingActivity ? 'Update Schedule' : 'Create Schedule'}
                 </button>

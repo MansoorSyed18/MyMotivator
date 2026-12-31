@@ -83,6 +83,8 @@ public class ActivityService {
                 .alarmEnabled(dto.isAlarmEnabled())
                 .alarmMinutesBefore(dto.getAlarmMinutesBefore() >= 0 ? dto.getAlarmMinutesBefore() : 0)
                 .alarmSound(dto.getAlarmSound() != null ? dto.getAlarmSound() : "gentle_chime")
+                .alarmSnoozeMinutes(dto.getAlarmSnoozeMinutes() != null && dto.getAlarmSnoozeMinutes() > 0 ? dto.getAlarmSnoozeMinutes() : 5)
+                .alarmVibrationEnabled(dto.getAlarmVibrationEnabled() != null ? dto.getAlarmVibrationEnabled() : true)
                 .active(true)
                 .build();
 
@@ -192,6 +194,8 @@ public class ActivityService {
         activity.setAlarmEnabled(dto.isAlarmEnabled());
         activity.setAlarmMinutesBefore(dto.getAlarmMinutesBefore() >= 0 ? dto.getAlarmMinutesBefore() : 0);
         activity.setAlarmSound(dto.getAlarmSound() != null ? dto.getAlarmSound() : "gentle_chime");
+        activity.setAlarmSnoozeMinutes(dto.getAlarmSnoozeMinutes() != null && dto.getAlarmSnoozeMinutes() > 0 ? dto.getAlarmSnoozeMinutes() : 5);
+        activity.setAlarmVibrationEnabled(dto.getAlarmVibrationEnabled() != null ? dto.getAlarmVibrationEnabled() : true);
         activity.setActive(dto.isActive());
 
         Activity updated = activityRepository.save(activity);
@@ -308,6 +312,8 @@ public class ActivityService {
                 .alarmEnabled(activity.isAlarmEnabled())
                 .alarmMinutesBefore(activity.getAlarmMinutesBefore())
                 .alarmSound(activity.getAlarmSound())
+                .alarmSnoozeMinutes(activity.getAlarmSnoozeMinutes())
+                .alarmVibrationEnabled(activity.getAlarmVibrationEnabled())
                 .active(activity.isActive())
                 .build();
     }
