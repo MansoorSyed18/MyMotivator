@@ -15,7 +15,6 @@
     "@capacitor/keyboard": "^7.0.6",
     "@capacitor/splash-screen": "^7.0.5",
     "@capacitor/status-bar": "^7.0.6",
-    "@rolldown/binding-win32-x64-msvc": "^1.2.18",
     "axios": "^1.21.1",
     "lucide-react": "^1.71.0",
     "react": "^19.3.1",
