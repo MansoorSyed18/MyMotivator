@@ -21,12 +21,14 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 @Service
@@ -36,10 +38,15 @@ public class NotificationService {
     private static final ZoneId KOLKATA_ZONE = ZoneId.of("Asia/Kolkata");
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
 
+    public static final int MAX_RETRY_ATTEMPTS = 3;
+    public static final int RETRY_COOLDOWN_MINUTES = 5;
+    public static final int NOT_CONFIGURED_LOG_COOLDOWN_MINUTES = 60;
+
     private final NotificationLogRepository notificationLogRepository;
     private final TaskOccurrenceRepository taskOccurrenceRepository;
     private final NotificationTemplateEngine templateEngine;
     private final JavaMailSender mailSender;
+    private Clock clock = Clock.system(KOLKATA_ZONE);
 
     @Value("${app.notifications.email.enabled:true}")
     private boolean emailNotificationsEnabled;
@@ -67,14 +74,25 @@ public class NotificationService {
         return emailNotificationsEnabled;
     }
 
+    public boolean areMailCredentialsConfigured() {
+        return emailNotificationsEnabled
+                && mailUsername != null && !mailUsername.isBlank()
+                && mailPassword != null && !mailPassword.isBlank();
+    }
+
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
     /**
      * Fully automatic task-event notification dispatcher.
-     * Evaluates schedule preferences, channel-level idempotency flags, custom templates,
-     * resolves common or custom email recipients, and dispatches dynamic emails via Gmail SMTP.
+     * Evaluates schedule preferences, channel-level idempotency flags, bounded retry/cooldown,
+     * custom templates, resolves common or custom email recipients, and dispatches dynamic
+     * emails via Gmail SMTP without blocking database connections with Thread.sleep.
      */
     @Transactional
     public void sendTaskNotification(TaskOccurrence task, NotificationEventType eventType) {
-        if (task == null || task.getActivity() == null) {
+        if (task == null || task.getActivity() == null || task.getUser() == null) {
             return;
         }
 
@@ -83,7 +101,7 @@ public class NotificationService {
 
         // 1. Check if email notifications are enabled for this schedule
         if (!activity.isEmailAlert()) {
-            log.debug("[NOTIFICATION] Email alerts disabled for activity '{}' (ID: {}). Dispatch skipped.",
+            log.debug("[NOTIFICATION] Skipped: email alerts disabled for activity '{}' (ID: {}).",
                     activity.getTitle(), activity.getId());
             return;
         }
@@ -98,16 +116,67 @@ public class NotificationService {
         };
 
         if (!eventEnabled) {
-            log.info("[NOTIFICATION] Event {} is disabled for activity '{}' (ID: {}). Dispatch skipped.",
+            log.info("[NOTIFICATION] Skipped: event {} is disabled for activity '{}' (ID: {}).",
                     eventType, activity.getTitle(), activity.getId());
             return;
         }
 
         // 3. Strict Idempotency Check: Prevent duplicate emails for the same task occurrence
         if (task.isChannelAlertSent(eventType, NotificationChannel.EMAIL)) {
-            log.debug("[NOTIFICATION] Email for Event {} on Task ID {} already sent. Idempotency enforced.",
-                    eventType, task.getId());
+            log.info("[NOTIFICATION] Skipped (already sent): event {} email for Task ID {} ('{}') was already processed.",
+                    eventType, task.getId(), activity.getTitle());
             return;
+        }
+
+        // 3b. Check NotificationLog history for duplicate protection, retry cap, and cooldown
+        Optional<NotificationLog> latestLogOpt = notificationLogRepository
+                .findTopByTaskOccurrenceAndEventTypeAndChannelOrderBySentAtDesc(task, eventType, NotificationChannel.EMAIL);
+        long failedAttempts = notificationLogRepository
+                .countByTaskOccurrenceAndEventTypeAndChannelAndStatus(task, eventType, NotificationChannel.EMAIL, "FAILED");
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        if (latestLogOpt.isPresent()) {
+            NotificationLog latestLog = latestLogOpt.get();
+            if ("SENT_TO_PROVIDER".equals(latestLog.getStatus()) || "DELIVERED".equals(latestLog.getStatus())) {
+                log.info("[NOTIFICATION] Skipped (already sent in log): Task ID {} ('{}', Event: {}). Syncing idempotency flag.",
+                        task.getId(), activity.getTitle(), eventType);
+                task.markChannelAlertSent(eventType, NotificationChannel.EMAIL);
+                if (eventType == NotificationEventType.TASK_MISSED) {
+                    task.setMissedAlertSent(true);
+                }
+                taskOccurrenceRepository.save(task);
+                return;
+            }
+        }
+
+        if (failedAttempts >= MAX_RETRY_ATTEMPTS) {
+            log.warn("[NOTIFICATION] Skipped: retry limit reached ({}/{}) for Task ID {} ('{}', Event: {}).",
+                    failedAttempts, MAX_RETRY_ATTEMPTS, task.getId(), activity.getTitle(), eventType);
+            return;
+        }
+
+        boolean credsReady = areMailCredentialsConfigured();
+        if (!credsReady) {
+            if (latestLogOpt.isPresent()
+                    && "NOT_CONFIGURED".equals(latestLogOpt.get().getStatus())
+                    && latestLogOpt.get().getSentAt() != null
+                    && latestLogOpt.get().getSentAt().plusMinutes(NOT_CONFIGURED_LOG_COOLDOWN_MINUTES).isAfter(now)) {
+                log.debug("[NOTIFICATION] Skipped repeated NOT_CONFIGURED log for Task ID {} ('{}', Event: {}).",
+                        task.getId(), activity.getTitle(), eventType);
+                return;
+            }
+        } else if (latestLogOpt.isPresent() && "FAILED".equals(latestLogOpt.get().getStatus())) {
+            NotificationLog latestLog = latestLogOpt.get();
+            if (latestLog.getSentAt() != null && latestLog.getSentAt().plusMinutes(RETRY_COOLDOWN_MINUTES).isAfter(now)) {
+                log.info("[NOTIFICATION] Skipped (retry cooldown active): Task ID {} ('{}', Event: {}) failed at {}; next attempt after {} min.",
+                        task.getId(), activity.getTitle(), eventType, latestLog.getSentAt(), RETRY_COOLDOWN_MINUTES);
+                return;
+            }
+            log.info("[NOTIFICATION] Retry attempt {}/{} for Task ID {} ('{}', Event: {}).",
+                    failedAttempts + 1, MAX_RETRY_ATTEMPTS, task.getId(), activity.getTitle(), eventType);
+        } else if (latestLogOpt.isPresent() && "NOT_CONFIGURED".equals(latestLogOpt.get().getStatus())) {
+            log.info("[NOTIFICATION] SMTP credentials now available — recovering previously unsent {} email for Task ID {} ('{}').",
+                    eventType, task.getId(), activity.getTitle());
         }
 
         String taskName = activity.getTitle();
@@ -134,7 +203,7 @@ public class NotificationService {
             } else {
                 targetEmail = targetEmail.trim().toLowerCase();
                 if (!isValidEmail(targetEmail)) {
-                    failureReason = "Custom recipient email address is invalid: " + activity.getCustomRecipientEmail();
+                    failureReason = "Custom recipient email address is invalid: " + maskContact(activity.getCustomRecipientEmail());
                 }
             }
         } else {
@@ -145,7 +214,7 @@ public class NotificationService {
             } else {
                 targetEmail = targetEmail.trim().toLowerCase();
                 if (!isValidEmail(targetEmail)) {
-                    failureReason = "User common notification email address is invalid: " + targetEmail;
+                    failureReason = "User common notification email address is invalid: " + maskContact(targetEmail);
                 }
             }
         }
@@ -161,11 +230,12 @@ public class NotificationService {
                     failureReason,
                     null,
                     recipientMode);
-            // Mark alert sent so scheduler doesn't repeatedly retry invalid/missing configuration
+            // Mark alert sent so scheduler doesn't repeatedly retry invalid/missing recipient configuration
             task.markChannelAlertSent(eventType, NotificationChannel.EMAIL);
             if (eventType == NotificationEventType.TASK_MISSED) {
                 task.setMissedAlertSent(true);
             }
+            taskOccurrenceRepository.save(task);
             return;
         }
 
@@ -195,19 +265,33 @@ public class NotificationService {
                 progress.weeklyRate()
         );
 
-        // 8. Dispatch Email via Gmail SMTP
+        // 8. Dispatch Email via Gmail SMTP (single attempt per cycle; retries managed across cycles)
+        log.info("[NOTIFICATION] Email sending started -> Task ID: {}, Activity: '{}', Event: {}, Recipient: {}, Attempt: {}/{}",
+                task.getId(), taskName, eventType, maskContact(targetEmail), failedAttempts + 1, MAX_RETRY_ATTEMPTS);
         TestNotificationResponse.ChannelResult res = dispatchEmail(targetEmail, subject, plainTextBody, htmlBody);
 
         // 9. Record Notification Audit Log
+        String logFailureReason = "NOT_CONFIGURED".equals(res.getStatus()) && res.getDetails() != null
+                ? res.getDetails()
+                : res.getError();
         logNotification(user, task, taskName, eventType, NotificationChannel.EMAIL, targetEmail, subject, plainTextBody,
-                res.getStatus(), res.getError(), res.getProviderMessageSid(), recipientMode);
+                res.getStatus(), logFailureReason, res.getProviderMessageSid(), recipientMode);
 
-        // 10. Update Idempotency flag on provider handoff
+        // 10. Update Idempotency flag ONLY on successful provider handoff (NOT on FAILED or NOT_CONFIGURED)
         if ("SENT_TO_PROVIDER".equals(res.getStatus()) || "DELIVERED".equals(res.getStatus())) {
             task.markChannelAlertSent(eventType, NotificationChannel.EMAIL);
             if (eventType == NotificationEventType.TASK_MISSED) {
                 task.setMissedAlertSent(true);
             }
+            taskOccurrenceRepository.save(task);
+            log.info("[NOTIFICATION] Email successfully sent -> Task ID: {}, Event: {}, Recipient: {}",
+                    task.getId(), eventType, maskContact(targetEmail));
+        } else if ("NOT_CONFIGURED".equals(res.getStatus())) {
+            log.warn("[NOTIFICATION] Email NOT sent (configuration missing) -> Task ID: {}, Event: {}. Kept eligible for recovery once SMTP credentials are set.",
+                    task.getId(), eventType);
+        } else {
+            log.error("[NOTIFICATION] Email sending failed -> Task ID: {}, Event: {}, Attempt: {}/{}, Reason: {}",
+                    task.getId(), eventType, failedAttempts + 1, MAX_RETRY_ATTEMPTS, sanitizeError(res.getError()));
         }
     }
 
@@ -283,10 +367,12 @@ public class NotificationService {
 
     /**
      * Dispatches multipart/alternative (Plain Text + HTML) email via Gmail SMTP.
+     * Makes a single non-blocking attempt per call so DB transactions are not held open by Thread.sleep;
+     * automatic retries for missed-task alerts are managed safely across scheduler cycles.
      */
     public TestNotificationResponse.ChannelResult dispatchEmail(String toEmail, String subject, String plainTextBody, String htmlBody) {
         if (!emailNotificationsEnabled) {
-            log.warn("Email dispatch skipped: app.notifications.email.enabled is false in configuration.");
+            log.warn("[SMTP] Email dispatch skipped: app.notifications.email.enabled is false.");
             return new TestNotificationResponse.ChannelResult(
                     "NOT_CONFIGURED",
                     toEmail,
@@ -296,62 +382,48 @@ public class NotificationService {
         }
 
         if (mailUsername == null || mailUsername.isBlank() || mailPassword == null || mailPassword.isBlank()) {
-            log.warn("Email dispatch skipped: spring.mail.username or spring.mail.password is not set.");
+            log.warn("[SMTP] Email dispatch skipped: MAIL_USERNAME or MAIL_PASSWORD is not configured.");
             return new TestNotificationResponse.ChannelResult(
                     "NOT_CONFIGURED",
                     toEmail,
-                    "SMTP credentials missing. Set MAIL_USERNAME and MAIL_PASSWORD in application.properties or environment.",
+                    "SMTP credentials missing. Set MAIL_USERNAME and MAIL_PASSWORD (Gmail App Password) in environment.",
                     "SMTP_CREDENTIALS_MISSING"
             );
         }
 
-        int attempts = 0;
-        Exception lastException = null;
+        try {
+            log.info("[SMTP] Dispatching email via Spring Mail to {}", maskContact(toEmail));
 
-        while (attempts < 2) {
-            attempts++;
-            try {
-                log.info("Dispatching email via Spring Mail to {} (Attempt {}/2)", maskContact(toEmail), attempts);
+            MimeMessage mimeMessage = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
 
-                MimeMessage mimeMessage = mailSender.createMimeMessage();
-                MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
+            helper.setFrom(new InternetAddress(mailUsername, "LifeGrid Assistant"));
+            helper.setTo(toEmail);
+            helper.setSubject(subject);
+            helper.setText(plainTextBody, htmlBody);
 
-                helper.setFrom(new InternetAddress(mailUsername, "LifeGrid Assistant"));
-                helper.setTo(toEmail);
-                helper.setSubject(subject);
-                helper.setText(plainTextBody, htmlBody);
+            mailSender.send(mimeMessage);
 
-                mailSender.send(mimeMessage);
-
-                log.info("Email successfully handed off to SMTP server for recipient: {}", maskContact(toEmail));
-                return new TestNotificationResponse.ChannelResult(
-                        "SENT_TO_PROVIDER",
-                        toEmail,
-                        "Email successfully handed off to SMTP provider: " + mailUsername,
-                        null
-                );
-            } catch (Exception e) {
-                lastException = e;
-                String cleanMsg = sanitizeError(e.getMessage());
-                log.warn("Email attempt {} failed: {}", attempts, cleanMsg);
-                if (attempts < 2 && !cleanMsg.contains("Authentication failed")) {
-                    try {
-                        Thread.sleep(500);
-                    } catch (InterruptedException ignored) {}
-                } else {
-                    break;
-                }
+            log.info("[SMTP] Email successfully handed off to SMTP server for recipient: {}", maskContact(toEmail));
+            return new TestNotificationResponse.ChannelResult(
+                    "SENT_TO_PROVIDER",
+                    toEmail,
+                    "Email successfully handed off to SMTP provider (" + maskContact(mailUsername) + ")",
+                    null
+            );
+        } catch (Exception e) {
+            String cleanMsg = sanitizeError(e.getMessage());
+            if (cleanMsg.contains("Authentication failed") || cleanMsg.contains("535")) {
+                cleanMsg = cleanMsg + " (Verify Gmail 2-Step Verification is enabled and MAIL_PASSWORD is a valid 16-character App Password)";
             }
+            log.error("[SMTP] Failed to send email to {}: {}", maskContact(toEmail), cleanMsg);
+            return new TestNotificationResponse.ChannelResult(
+                    "FAILED",
+                    toEmail,
+                    "SMTP transmission failed: " + cleanMsg,
+                    cleanMsg
+            );
         }
-
-        String finalError = lastException != null ? sanitizeError(lastException.getMessage()) : "Unknown error";
-        log.error("Failed to send email to {}: {}", maskContact(toEmail), finalError);
-        return new TestNotificationResponse.ChannelResult(
-                "FAILED",
-                toEmail,
-                "SMTP transmission failed: " + finalError,
-                finalError
-        );
     }
 
     /**
@@ -386,6 +458,7 @@ public class NotificationService {
                     .recipientType(recipientType)
                     .build();
 
+            nLog.setSentAt(LocalDateTime.now(clock));
             notificationLogRepository.save(nLog);
         } catch (Exception e) {
             log.error("Failed to record notification log in database: {}", e.getMessage());

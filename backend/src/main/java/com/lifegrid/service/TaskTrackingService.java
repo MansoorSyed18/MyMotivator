@@ -25,6 +25,8 @@ public class TaskTrackingService {
 
     private static final Logger log = LoggerFactory.getLogger(TaskTrackingService.class);
 
+    public static final int RECOVERY_LOOKBACK_DAYS = 7;
+
     private final TaskOccurrenceRepository taskOccurrenceRepository;
     private final ActivityRepository activityRepository;
     private final NotificationService notificationService;
@@ -187,26 +189,59 @@ public class TaskTrackingService {
     }
 
     /**
-     * Periodic background evaluation triggered every 60 seconds:
-     * 1. Inspects and dispatches Upcoming Reminders.
-     * 2. Inspects and dispatches Overdue Missed Alerts.
+     * Periodic background evaluation triggered on startup and every 60 seconds after the previous cycle completes:
+     * 1. Recovers recent missed-day occurrences if the backend was temporarily stopped (bounded lookback).
+     * 2. Inspects and dispatches Upcoming Reminders.
+     * 3. Detects overdue PENDING tasks, transitions them to MISSED, and sends emails.
+     * 4. Retries eligible MISSED tasks whose missed email was never sent due to temporary failure or missing credentials.
      */
     @Transactional
     public void checkAndMarkMissedTasksGlobally() {
-        ZonedDateTime kolkataNow = ZonedDateTime.now(KOLKATA_ZONE);
+        checkAndMarkMissedTasksAt(ZonedDateTime.now(KOLKATA_ZONE));
+    }
+
+    @Transactional
+    public void checkAndMarkMissedTasksAt(ZonedDateTime kolkataNow) {
         LocalDate today = kolkataNow.toLocalDate();
         LocalTime now = kolkataNow.toLocalTime();
 
-        log.info("[SCHEDULER] Periodic task inspection cycle starting. Execution timestamp: {} (Asia/Kolkata)", kolkataNow);
+        log.info("[SCHEDULER] Inspection cycle started. Timestamp: {} (Asia/Kolkata), emailConfigured: {}",
+                kolkataNow, notificationService.areMailCredentialsConfigured());
 
-        // 1. Ensure occurrences exist for all active activities for today
+        if (!notificationService.areMailCredentialsConfigured()) {
+            log.warn("[SCHEDULER] SMTP email delivery is not fully configured (MAIL_USERNAME / MAIL_PASSWORD missing or disabled). " +
+                    "Missed tasks will still be detected and kept queued for email recovery once configured.");
+        }
+
+        // 1. Recover recent occurrences missed during backend downtime (never creates tasks before activity.createdAt)
+        LocalDate lookbackStart = today.minusDays(RECOVERY_LOOKBACK_DAYS);
+        for (LocalDate d = lookbackStart; d.isBefore(today); d = d.plusDays(1)) {
+            generateRecentRecoveryOccurrencesForDate(d);
+        }
+
+        // 2. Ensure occurrences exist for all active activities for today
         generateOccurrencesForDateForAllActiveActivities(today);
 
-        // 2. Process Upcoming Reminders for today
+        // 3. Process Upcoming Reminders for today
         processUpcomingReminders(today, now);
 
-        // 3. Process Overdue Missed Tasks for today or earlier
+        // 4. Process Overdue Missed Tasks for today or earlier
         processOverdueTasks(today, now);
+
+        // 5. Retry / recover unsent missed-task emails within bounded lookback window
+        retryPendingMissedEmailNotifications(today);
+    }
+
+    private void generateRecentRecoveryOccurrencesForDate(LocalDate date) {
+        List<Activity> activities = activityRepository.findByActiveTrue();
+        String dayOfWeek = date.getDayOfWeek().name();
+
+        for (Activity activity : activities) {
+            if (activity.getCreatedAt() == null || date.isBefore(activity.getCreatedAt().toLocalDate())) {
+                continue;
+            }
+            generateOccurrenceIfApplicable(activity, activity.getUser(), date, dayOfWeek);
+        }
     }
 
     private void processUpcomingReminders(LocalDate today, LocalTime now) {
@@ -226,15 +261,19 @@ public class TaskTrackingService {
             if (!now.isBefore(reminderWindowStart) && now.isBefore(taskStartTime)) {
                 log.info("[SCHEDULER] Triggering UPCOMING_REMINDER for Task ID {} ('{}') scheduled at {}",
                         task.getId(), activity.getTitle(), taskStartTime);
-                notificationService.sendTaskNotification(task, NotificationEventType.UPCOMING_REMINDER);
-                taskOccurrenceRepository.save(task);
+                try {
+                    notificationService.sendTaskNotification(task, NotificationEventType.UPCOMING_REMINDER);
+                    taskOccurrenceRepository.save(task);
+                } catch (Exception e) {
+                    log.error("[SCHEDULER] Error sending UPCOMING_REMINDER for Task ID {}: {}", task.getId(), e.getMessage());
+                }
             }
         }
     }
 
     private void processOverdueTasks(LocalDate today, LocalTime now) {
         List<TaskOccurrence> pendingTasks = taskOccurrenceRepository.findPendingTasksForDateOrEarlier(today, TaskStatus.PENDING);
-        log.info("[SCHEDULER] Number of pending tasks checked for deadline: {}", pendingTasks.size());
+        log.info("[SCHEDULER] Pending activities checked for deadline: {}", pendingTasks.size());
 
         List<TaskOccurrence> tasksMarkedMissed = new ArrayList<>();
 
@@ -242,24 +281,50 @@ public class TaskTrackingService {
             boolean isOverdue = task.getOccurrenceDate().isBefore(today) ||
                     (task.getOccurrenceDate().isEqual(today) && task.getScheduledEndTime().isBefore(now));
 
-            log.info("[SCHEDULER] Deadline comparison -> Task ID {}: date={}, scheduledEndTime={} vs now={} (isOverdue: {})",
+            log.debug("[SCHEDULER] Deadline comparison -> Task ID {}: date={}, scheduledEndTime={} vs now={} (isOverdue: {})",
                     task.getId(), task.getOccurrenceDate(), task.getScheduledEndTime(), now, isOverdue);
 
             if (isOverdue) {
                 task.setStatus(TaskStatus.MISSED);
                 taskOccurrenceRepository.save(task);
                 tasksMarkedMissed.add(task);
-                log.info("[SCHEDULER] Task ID {} for activity '{}' marked MISSED. Triggering automatic notification...",
-                        task.getId(), task.getActivity().getTitle());
+                log.info("[SCHEDULER] Activity identified as MISSED -> Task ID {} ('{}', date={}). Triggering automatic email notification.",
+                        task.getId(), task.getActivity().getTitle(), task.getOccurrenceDate());
 
-                notificationService.sendTaskNotification(task, NotificationEventType.TASK_MISSED);
-                taskOccurrenceRepository.save(task);
+                try {
+                    notificationService.sendTaskNotification(task, NotificationEventType.TASK_MISSED);
+                    taskOccurrenceRepository.save(task);
+                } catch (Exception e) {
+                    log.error("[SCHEDULER] Error sending TASK_MISSED notification for Task ID {}: {}", task.getId(), e.getMessage());
+                }
             }
         }
 
         List<Long> missedIds = tasksMarkedMissed.stream().map(TaskOccurrence::getId).collect(Collectors.toList());
-        log.info("[SCHEDULER] Check complete. Tasks marked MISSED in this run: count={}, IDs={}",
+        log.info("[SCHEDULER] Overdue scan complete. Newly marked MISSED: count={}, IDs={}",
                 tasksMarkedMissed.size(), missedIds);
+    }
+
+    private void retryPendingMissedEmailNotifications(LocalDate today) {
+        LocalDate minDate = today.minusDays(RECOVERY_LOOKBACK_DAYS);
+        List<TaskOccurrence> pendingMissedEmails = taskOccurrenceRepository
+                .findMissedTasksPendingEmail(minDate, today, TaskStatus.MISSED);
+
+        if (pendingMissedEmails.isEmpty()) {
+            log.debug("[SCHEDULER] Recovery/retry queue empty (window: {} to {}).", minDate, today);
+            return;
+        }
+
+        log.info("[SCHEDULER] Recovery/retry queue: {} MISSED task(s) still awaiting email handoff (window: {} to {}).",
+                pendingMissedEmails.size(), minDate, today);
+
+        for (TaskOccurrence task : pendingMissedEmails) {
+            try {
+                notificationService.sendTaskNotification(task, NotificationEventType.TASK_MISSED);
+            } catch (Exception e) {
+                log.error("[SCHEDULER] Error during retry/recovery for Task ID {}: {}", task.getId(), e.getMessage());
+            }
+        }
     }
 
     public TaskOccurrenceDto mapToDto(TaskOccurrence task) {

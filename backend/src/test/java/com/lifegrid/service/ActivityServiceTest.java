@@ -220,6 +220,7 @@ public class ActivityServiceTest {
         @Override public List<TaskOccurrence> findPendingTasksForDateOrEarlier(LocalDate date, TaskStatus status) { return null; }
         @Override public List<TaskOccurrence> findPendingTasksNeedingReminder(LocalDate date, TaskStatus status) { return null; }
         @Override public List<TaskOccurrence> findOverdueTasks(LocalDate date, TaskStatus status, LocalTime currentTime) { return null; }
+        @Override public List<TaskOccurrence> findMissedTasksPendingEmail(LocalDate minDate, LocalDate maxDate, TaskStatus status) { return List.of(); }
         @Override public long countByUserAndOccurrenceDate(User user, LocalDate date) { return 0; }
         @Override public long countByUserAndOccurrenceDateAndStatus(User user, LocalDate date, TaskStatus status) { return 0; }
         @Override public List<TaskOccurrence> findByUserOrderByOccurrenceDateAsc(User user) { return null; }

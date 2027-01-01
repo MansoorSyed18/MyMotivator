@@ -47,6 +47,13 @@ public interface TaskOccurrenceRepository extends JpaRepository<TaskOccurrence, 
             @Param("status") TaskStatus status,
             @Param("currentTime") LocalTime currentTime);
 
+    // Missed tasks within a bounded lookback window whose missed email has not yet been handed off to SMTP
+    @Query("SELECT t FROM TaskOccurrence t WHERE t.occurrenceDate BETWEEN :minDate AND :maxDate AND t.status = :status AND t.missedEmailSent = false")
+    List<TaskOccurrence> findMissedTasksPendingEmail(
+            @Param("minDate") LocalDate minDate,
+            @Param("maxDate") LocalDate maxDate,
+            @Param("status") TaskStatus status);
+
     long countByUserAndOccurrenceDate(User user, LocalDate date);
     long countByUserAndOccurrenceDateAndStatus(User user, LocalDate date, TaskStatus status);
 
